@@ -8,6 +8,6 @@
 
 ---
 
-### Links
-
-[公式サイト](https://mintcreate-site.pages.dev) | [公式Discord](https://discord.gg/4V3EQxY6kc)
+> ### Links
+> 
+> [公式サイト](https://mintcreate-site.pages.dev) | [公式Discord](https://discord.gg/4V3EQxY6kc)
