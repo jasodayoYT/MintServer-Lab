@@ -1,0 +1,45 @@
+name: ParkourSystem Build
+
+on:
+  push:
+    branches:
+      - ci/parkoursystem-1.0.0
+    paths:
+      - "project/ParkourSystem/source/**"
+      - ".github/workflows/parkoursystem-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compile for Paper 26.1.2
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      - name: Decode source archive
+        run: |
+          base64 --decode project/ParkourSystem/source/ParkourSystem-1.0.0-source.zip.b64 > /tmp/ParkourSystem-source.zip
+          mkdir -p build-src
+          unzip -q /tmp/ParkourSystem-source.zip -d build-src
+
+      - name: Build and verify
+        run: mvn --batch-mode --no-transfer-progress -f build-src/ParkourSystem/pom.xml clean verify
+
+      - name: Upload plugin JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: ParkourSystem-1.0.0-Paper-26.1.2
+          path: build-src/ParkourSystem/target/ParkourSystem-1.0.0.jar
+          if-no-files-found: error
+          retention-days: 14
