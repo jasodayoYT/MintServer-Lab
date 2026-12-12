@@ -3,7 +3,7 @@ name: ParkourSystem Build
 on:
   push:
     branches:
-      - ci/parkoursystem-1.0.0
+      - fix/parkoursystem-1.1.0
     paths:
       - "project/ParkourSystem/source/**"
       - ".github/workflows/parkoursystem-build.yml"
@@ -28,7 +28,7 @@ jobs:
 
       - name: Decode source archive
         run: |
-          base64 --decode project/ParkourSystem/source/ParkourSystem-1.0.0-source.zip.b64 > /tmp/ParkourSystem-source.zip
+          base64 --decode project/ParkourSystem/source/ParkourSystem-1.1.0-source.zip.b64 > /tmp/ParkourSystem-source.zip
           mkdir -p build-src
           unzip -q /tmp/ParkourSystem-source.zip -d build-src
 
@@ -38,7 +38,7 @@ jobs:
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: ParkourSystem-1.0.0-Paper-26.1.2
-          path: build-src/ParkourSystem/target/ParkourSystem-1.0.0.jar
+          name: ParkourSystem-1.1.0-Paper-26.1.2
+          path: build-src/ParkourSystem/target/ParkourSystem-1.1.0.jar
           if-no-files-found: error
           retention-days: 14
