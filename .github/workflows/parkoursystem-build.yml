@@ -31,7 +31,6 @@ jobs:
           set -euo pipefail
           base64 --decode project/ParkourSystem/source/ParkourSystem-1.2.0-source.zip.b64 > /tmp/ParkourSystem-source.zip
           test -s /tmp/ParkourSystem-source.zip
-          base64 --decode /tmp/ParkourSystem-source.zip.b64 > /tmp/ParkourSystem-source.zip
           echo "c05f685458707844da7a85917e8b41d12f97fc6ce568adab456ebaeb7fe32d47  /tmp/ParkourSystem-source.zip" | sha256sum --check -
           mkdir -p build-src
           unzip -q /tmp/ParkourSystem-source.zip -d build-src
