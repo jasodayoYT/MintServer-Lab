@@ -3,7 +3,7 @@ name: ParkourSystem Build
 on:
   push:
     branches:
-      - fix/parkoursystem-1.1.0
+      - fix/parkoursystem-1.2.0
     paths:
       - "project/ParkourSystem/source/**"
       - ".github/workflows/parkoursystem-build.yml"
@@ -28,17 +28,31 @@ jobs:
 
       - name: Decode source archive
         run: |
-          base64 --decode project/ParkourSystem/source/ParkourSystem-1.1.0-source.zip.b64 > /tmp/ParkourSystem-source.zip
+          set -euo pipefail
+          base64 --decode project/ParkourSystem/source/ParkourSystem-1.2.0-source.zip.b64 > /tmp/ParkourSystem-source.zip
+          echo "c05f685458707844da7a85917e8b41d12f97fc6ce568adab456ebaeb7fe32d47  /tmp/ParkourSystem-source.zip" | sha256sum --check -
           mkdir -p build-src
           unzip -q /tmp/ParkourSystem-source.zip -d build-src
+
+      - name: Verify plugin descriptor
+        run: |
+          grep -q '^version: 1.2.0$' build-src/ParkourSystem/src/main/resources/plugin.yml
+          grep -Eq 'aliases: *\[pru\]' build-src/ParkourSystem/src/main/resources/plugin.yml
+          grep -q 'PlayerDeathEvent' build-src/ParkourSystem/src/main/java/com/comapro/parkoursystem/ParkourSystem.java
+          grep -q 'data-version' build-src/ParkourSystem/src/main/java/com/comapro/parkoursystem/ParkourSystem.java
 
       - name: Build and verify
         run: mvn --batch-mode --no-transfer-progress -f build-src/ParkourSystem/pom.xml clean verify
 
+      - name: Verify JAR contents
+        run: |
+          jar tf build-src/ParkourSystem/target/ParkourSystem-1.2.0.jar | grep -qx 'plugin.yml'
+          unzip -p build-src/ParkourSystem/target/ParkourSystem-1.2.0.jar plugin.yml | grep -q 'aliases: [pru]'
+
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: ParkourSystem-1.1.0-Paper-26.1.2
-          path: build-src/ParkourSystem/target/ParkourSystem-1.1.0.jar
+          name: ParkourSystem-1.2.0-Paper-26.1.2
+          path: build-src/ParkourSystem/target/ParkourSystem-1.2.0.jar
           if-no-files-found: error
           retention-days: 14
