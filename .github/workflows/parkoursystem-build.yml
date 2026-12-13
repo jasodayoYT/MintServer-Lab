@@ -3,9 +3,9 @@ name: ParkourSystem Build
 on:
   push:
     branches:
-      - fix/parkoursystem-1.2.0
+      - feature/parkoursystem-1.3.0
     paths:
-      - "project/ParkourSystem/source/ParkourSystem-1.2.0-source.zip.b64"
+      - "project/ParkourSystem/source/ParkourSystem-1.3.0-source.zip.b64"
       - ".github/workflows/parkoursystem-build.yml"
   workflow_dispatch:
 
@@ -26,34 +26,42 @@ jobs:
           distribution: temurin
           java-version: "25"
 
-      - name: Reassemble and verify source archive
+      - name: Decode and verify source archive
         run: |
           set -euo pipefail
-          base64 --decode project/ParkourSystem/source/ParkourSystem-1.2.0-source.zip.b64 > /tmp/ParkourSystem-source.zip
-          test -s /tmp/ParkourSystem-source.zip
-          echo "c05f685458707844da7a85917e8b41d12f97fc6ce568adab456ebaeb7fe32d47  /tmp/ParkourSystem-source.zip" | sha256sum --check -
+          base64 --decode project/ParkourSystem/source/ParkourSystem-1.3.0-source.zip.b64 > /tmp/ParkourSystem-source.zip
+          echo "bafda22e269219f7b6d533d41379c2a2b799da78e86f529db832d3312875540f  /tmp/ParkourSystem-source.zip" | sha256sum --check -
           mkdir -p build-src
           unzip -q /tmp/ParkourSystem-source.zip -d build-src
 
-      - name: Verify plugin descriptor and fixes
+      - name: Verify plugin descriptor and custom-item shop path
         run: |
-          grep -q '^version: 1.2.0$' build-src/ParkourSystem/src/main/resources/plugin.yml
+          set -euo pipefail
+          JAVA_FILE=build-src/ParkourSystem/src/main/java/com/comapro/parkoursystem/ParkourSystem.java
+          grep -q '^version: 1.3.0$' build-src/ParkourSystem/src/main/resources/plugin.yml
           grep -Eq 'aliases: *\[pru\]' build-src/ParkourSystem/src/main/resources/plugin.yml
-          grep -q 'PlayerDeathEvent' build-src/ParkourSystem/src/main/java/com/comapro/parkoursystem/ParkourSystem.java
-          grep -q 'data-version' build-src/ParkourSystem/src/main/java/com/comapro/parkoursystem/ParkourSystem.java
+          grep -q 'serializeAsBytes' "$JAVA_FILE"
+          grep -q 'deserializeBytes' "$JAVA_FILE"
+          grep -q 'PersistentDataType.STRING' "$JAVA_FILE"
+          grep -q 'getInventory().getItemInMainHand()' "$JAVA_FILE"
+          grep -q 'addItem(reward.clone())' "$JAVA_FILE"
+          grep -q 'Material.matchMaterial(shopYaml.getString(path + ".material"' "$JAVA_FILE"
 
       - name: Build and verify
         run: mvn --batch-mode --no-transfer-progress -f build-src/ParkourSystem/pom.xml clean verify
 
       - name: Verify JAR contents
         run: |
-          jar tf build-src/ParkourSystem/target/ParkourSystem-1.2.0.jar | grep -qx 'plugin.yml'
-          unzip -p build-src/ParkourSystem/target/ParkourSystem-1.2.0.jar plugin.yml | grep -Fq 'aliases: [pru]'
+          set -euo pipefail
+          JAR=build-src/ParkourSystem/target/ParkourSystem-1.3.0.jar
+          jar tf "$JAR" | grep -qx 'plugin.yml'
+          unzip -p "$JAR" plugin.yml | grep -Fq 'aliases: [pru]'
+          unzip -p "$JAR" plugin.yml | grep -q '^version: 1.3.0$'
 
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: ParkourSystem-1.2.0-Paper-26.1.2
-          path: build-src/ParkourSystem/target/ParkourSystem-1.2.0.jar
+          name: ParkourSystem-1.3.0-Paper-26.1.2
+          path: build-src/ParkourSystem/target/ParkourSystem-1.3.0.jar
           if-no-files-found: error
           retention-days: 14
