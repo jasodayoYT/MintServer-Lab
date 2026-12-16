@@ -1,0 +1,2 @@
+02d7b22bec77084095645c7db804cab25d82196b43fe7494932bd585fe11faae  build/libs/AntiXray-3.0.1.jar
+27768a3f6b3a7a787e259796251656d319f5bd761b7ff3086dca8f7cc33290b5  AntiXray-3.0.1-SourceProject.zip
