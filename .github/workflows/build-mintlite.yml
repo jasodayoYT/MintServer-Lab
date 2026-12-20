@@ -1,0 +1,69 @@
+name: Build MintLite (Windows x64)
+
+on:
+  push:
+    branches:
+      - mintlite-1.2.0
+    paths:
+      - "project/MintLite/**"
+      - ".github/workflows/build-mintlite.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Reconstruct source package
+        run: |
+          $parts = @(Get-ChildItem "project/MintLite/payload" -Filter "*.b64" | Sort-Object Name)
+          if ($parts.Count -ne 8) { throw "Source payload is incomplete: expected 8 parts, found $($parts.Count)." }
+
+          $encoded = ($parts | ForEach-Object { (Get-Content $_.FullName -Raw).Trim() }) -join ""
+          $zip = Join-Path $env:RUNNER_TEMP "MintLite-source.zip"
+          [System.IO.File]::WriteAllBytes($zip, [Convert]::FromBase64String($encoded))
+
+          $extract = Join-Path $env:RUNNER_TEMP "mintlite-source"
+          Expand-Archive -Path $zip -DestinationPath $extract -Force
+          $srcRoot = Join-Path $extract "MintLite_1.2.0"
+          if (!(Test-Path "$srcRoot/source/MintLite.csproj")) { throw "Source project is missing." }
+
+          New-Item -ItemType Directory -Force -Path "project/MintLite/source" | Out-Null
+          Copy-Item "$srcRoot/source/*" "project/MintLite/source" -Recurse -Force
+          Copy-Item "$srcRoot/README.md" "project/MintLite/README.md" -Force
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Restore NuGet packages
+        run: msbuild project/MintLite/source/MintLite.csproj /t:Restore /p:Configuration=Release /verbosity:minimal
+
+      - name: Build Release x64
+        run: msbuild project/MintLite/source/MintLite.csproj /m /p:Configuration=Release /p:RestoreIgnoreFailedSources=true /verbosity:minimal
+
+      - name: Stage distribution
+        run: |
+          $out = "project/MintLite/source/bin/Release/net48"
+          if (!(Test-Path "$out/MintLite.exe")) { throw "MintLite.exe was not produced at $out." }
+
+          New-Item -ItemType Directory -Force -Path "dist/MintLite-1.2.0" | Out-Null
+          Copy-Item "$out/*" "dist/MintLite-1.2.0" -Recurse -Force
+          Copy-Item "project/MintLite/README.md" "dist/MintLite-1.2.0/README.md" -Force
+          Compress-Archive -Path "dist/MintLite-1.2.0/*" -DestinationPath "dist/MintLite-1.2.0-win-x64.zip" -Force
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: MintLite-1.2.0-win-x64
+          path: dist/MintLite-1.2.0-win-x64.zip
+          if-no-files-found: error
+          retention-days: 14
