@@ -1,0 +1,35 @@
+name: "開発タスク"
+description: "調査、保守、移行、ドキュメント更新などのタスクを記録します。"
+title: "[Task]: "
+body:
+  - type: input
+    id: target
+    attributes:
+      label: "対象プロジェクト"
+      placeholder: "プロジェクト名"
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: "目的・作業内容"
+      description: "何を調べ、変更し、記録するか"
+    validations:
+      required: true
+  - type: textarea
+    id: checklist
+    attributes:
+      label: "完了条件"
+      description: "完了を確認できる項目をチェックリストで記入してください"
+      placeholder: |
+        - [ ] 調査
+        - [ ] 実装または文書更新
+        - [ ] テストと記録
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: "関連 Issue・ファイル・依存事項"
+    validations:
+      required: false

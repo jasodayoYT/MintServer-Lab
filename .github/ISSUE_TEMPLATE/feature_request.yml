@@ -1,0 +1,47 @@
+name: "機能要望"
+description: "新機能や既存機能の改善案を送ります。"
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: "実装方法が決まっていなくても大丈夫です。解決したい問題と必要な動作を説明してください。"
+  - type: input
+    id: target
+    attributes:
+      label: "対象プロジェクト"
+      placeholder: "プロジェクト名"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: "解決したい問題・目的"
+      description: "なぜこの機能が必要か"
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: "希望する動作"
+      description: "どんな動作にしたいか"
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: "完成条件"
+      description: "何ができたら完成と言えるか"
+      placeholder: |
+        - [ ] 条件1
+        - [ ] 条件2
+    validations:
+      required: false
+  - type: textarea
+    id: constraints
+    attributes:
+      label: "制約・注意点"
+      description: "互換性、負荷、既存設定など"
+    validations:
+      required: false
