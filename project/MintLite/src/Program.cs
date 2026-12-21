@@ -1,0 +1,145 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+
+namespace MintLite
+{
+    static class Program
+    {
+        [STAThread]
+        static int Main(string[] args)
+        {
+            // CI用の自己テスト(画面を出さない)。結果はファイルに書く。秘密(Webhook等)は出力しない。
+            if (args.Length > 0 && args[0].StartsWith("--selftest-", StringComparison.Ordinal))
+                return SelfTest.Run(args);
+
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }
+            catch (Exception ex) when (!(ex is WebView2RuntimeNotFoundException))
+            {
+                MessageBox.Show("WebView2 の読み込みに失敗しました(ランタイムは見つかっている可能性があります)。\n\n" + ex.GetType().Name + ": " + ex.Message, "MintLite", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return 1;
+            }
+            catch
+            {
+                if (MessageBox.Show("WebView2 ランタイムが見つかりません。\n配布ページを開きますか？\n(Windows 11 には最初から入っています)", "MintLite", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    Process.Start("https://developer.microsoft.com/microsoft-edge/webview2/");
+                return 1;
+            }
+
+            bool inPrivate = false;
+            string url = null;
+            foreach (var a in args)
+            {
+                if (string.Equals(a, "--inprivate", StringComparison.OrdinalIgnoreCase)) inPrivate = true;
+                else if (url == null && !a.StartsWith("-")) url = a;
+            }
+            Application.Run(new MainForm(url, inPrivate));
+            return 0;
+        }
+    }
+
+    static class SelfTest
+    {
+        static readonly StringBuilder Log = new StringBuilder();
+        static bool failed;
+        static void Check(string name, bool ok, string detail = null)
+        {
+            if (!ok) failed = true;
+            Log.AppendLine((ok ? "PASS " : "FAIL ") + name + (string.IsNullOrEmpty(detail) ? "" : " : " + detail));
+        }
+
+        public static int Run(string[] args)
+        {
+            string mode = args[0];
+            string outFile = args.Length > 1 ? args[1] : "selftest.txt";
+            try { RunAsync(mode, args).GetAwaiter().GetResult(); }
+            catch (Exception ex) { Check(mode, false, ex.GetType().Name + ": " + ex.Message); }
+            File.WriteAllText(outFile, Log.ToString(), new UTF8Encoding(false));
+            return failed ? 1 : 0;
+        }
+
+        static async Task RunAsync(string mode, string[] args)
+        {
+            string repo = Settings.UpdateRepo;
+            string prefix = Settings.UpdateTag;
+            if (mode == "--selftest-settings")
+            {
+                var s = new Settings { Search = "", NewTabUrl = "", NewTabMode = "custom" };
+                bool changed = s.Repair();
+                Check("repair changed", changed);
+                Check("search restored", s.Search == Settings.DefaultSearch, s.Search);
+                Check("newtab restored", s.NewTabUrl == Settings.DefaultNewTab, s.NewTabUrl);
+                Check("build search", s.BuildSearchUrl("猫 犬&x") == "https://www.google.com/search?q=" + Uri.EscapeDataString("猫 犬&x"));
+                var s2 = new Settings { Search = "https://example.com/?q={0}", ThemeMode = "dark" };
+                s2.Repair();
+                Check("valid search kept", s2.Search == "https://example.com/?q={0}");
+                var s3 = new Settings { Search = "notaurl{0}" };
+                s3.Repair();
+                Check("invalid search reset", s3.Search == Settings.DefaultSearch);
+                var s4 = new Settings(); s4.WebhookPlain = "https://discord.com/api/webhooks/1/abc";
+                Check("webhook dpapi roundtrip", s4.DiscordWebhook.StartsWith("dpapi:") && s4.WebhookPlain == "https://discord.com/api/webhooks/1/abc");
+                Check("webhook not plain", !s4.DiscordWebhook.Contains("discord.com"));
+                Version v;
+                Check("parse tag", UpdateChecker.TryParseVersion("mintlite-v2.1.0", "mintlite-v", out v) && v == new Version(2, 1, 0));
+                Check("ignore other tag", !UpdateChecker.TryParseVersion("2026xmas-v2.1.0", "mintlite-v", out v));
+                Check("sha parse", Updater.ParseSha("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  MintLite-2.1.0.zip", "MintLite-2.1.0.zip") != null);
+            }
+            else if (mode == "--selftest-translate")
+            {
+                var src = new[] { "Hello world", "Good morning, how are you?", "This is a simple test of the translation engine." };
+                var res = await Translator.TranslateTextsAsync(src, "ja");
+                Check("translate count", res.Length == 3);
+                for (int i = 0; i < res.Length; i++)
+                    Check("translate[" + i + "] japanese", res[i] != null && res[i].Any(c => c >= 0x3040 && c <= 0x9FFF), res[i]);
+                var many = Enumerable.Range(0, 40).Select(i => "Item number " + i + " is here").ToArray();
+                var r2 = await Translator.TranslateTextsAsync(many, "ja");
+                int okc = r2.Count(x => x != null && x.Any(c => c >= 0x3040 && c <= 0x9FFF));
+                Check("translate 40 items", okc >= 38, okc + "/40");
+                var sug = await MainForm.GoogleSuggestAsync("minecraft");
+                Check("google suggest", sug.Count > 0, sug.Count + " items");
+            }
+            else if (mode == "--selftest-update")
+            {
+                UpdateChecker.Token = Environment.GetEnvironmentVariable("MINTLITE_GH_TOKEN") ?? "";
+                Log.AppendLine("  token used: " + (UpdateChecker.Token.Length > 0));
+                var r = await UpdateChecker.GetLatestAsync(repo, prefix);
+                Check("latest release found", r != null);
+                if (r != null)
+                {
+                    Log.AppendLine("  tag=" + r.Tag + " version=" + r.Version + " asset=" + r.AssetName + " size=" + r.AssetSize);
+                    Check("has zip asset", !string.IsNullOrEmpty(r.AssetUrl));
+                    Check("has sha256 asset", !string.IsNullOrEmpty(r.ShaUrl));
+                    Check("older version sees update", UpdateChecker.IsNewer(r, prefix, "2.1.0"));
+                    Check("same version no update", !UpdateChecker.IsNewer(r, prefix, r.Version));
+                    string dir = Environment.GetEnvironmentVariable("MINTLITE_SELFTEST_DIR");
+                    if (args.Length > 2 && args[2] == "download")
+                    {
+                        string zip = await Updater.DownloadAsync(r, null);
+                        Check("download + sha256", File.Exists(zip), Path.GetFileName(zip));
+                        string src = Updater.Extract(zip);
+                        Check("extract has exe", File.Exists(Path.Combine(src, "MintLite.exe")));
+                        Check("extract has fonts", Directory.Exists(Path.Combine(src, "fonts")));
+                    }
+                }
+            }
+            else if (mode == "--selftest-discord")
+            {
+                string hook = Environment.GetEnvironmentVariable("DISCORD_WEBHOOK_URL");
+                string title = Environment.GetEnvironmentVariable("MINTLITE_TITLE") ?? "MintLite リリース通知テスト";
+                string body = Environment.GetEnvironmentVariable("MINTLITE_BODY") ?? "GitHub Actions からの送信テストです。";
+                string link = Environment.GetEnvironmentVariable("MINTLITE_URL") ?? "https://github.com/" + repo;
+                if (string.IsNullOrWhiteSpace(hook)) { Check("discord webhook provided", false, "DISCORD_WEBHOOK_URL が空です"); return; }
+                bool ok = await UpdateChecker.SendDiscordEmbedAsync(hook, title, body, link);
+                Check("discord embed sent", ok);
+            }
+            else Check("unknown mode", false, mode);
+        }
+    }
+}

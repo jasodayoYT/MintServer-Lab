@@ -1,0 +1,113 @@
+name: MintLite build
+
+on:
+  push:
+    branches: ['mintlite-*']
+    paths:
+      - 'project/MintLite/**'
+      - '.github/workflows/mintlite.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  HAS_HOOK: ${{ secrets.DISCORD_WEBHOOK_URL != '' }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: project/MintLite
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Read version from csproj
+        shell: pwsh
+        run: |
+          $v = ([xml](Get-Content MintLite.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if (-not $v) { throw 'Version not found in csproj' }
+          "VER=$v" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
+          Write-Host "version $v"
+
+      - name: Build (net48, Release)
+        shell: pwsh
+        run: dotnet build MintLite.csproj -c Release -o out -p:TreatWarningsAsErrors=false -v minimal
+
+      - name: Verify build output
+        shell: pwsh
+        run: |
+          if (-not (Test-Path out/MintLite.exe)) { throw 'MintLite.exe not found' }
+          if (-not (Test-Path out/Microsoft.Web.WebView2.Core.dll)) { throw 'WebView2 Core dll missing' }
+          if (-not (Test-Path out/fonts/ZenMaruGothic-Medium.ttf)) { throw 'font missing in output' }
+          $a = [Reflection.Assembly]::LoadFrom((Resolve-Path out/MintLite.exe).Path)
+          $names = $a.GetManifestResourceNames() | Where-Object { $_ -like 'pages/*' }
+          $names | ForEach-Object { "resource: $_" }
+          if ($names.Count -lt 16) { throw "embedded pages too few: $($names.Count)" }
+          Write-Host ("assembly version: " + $a.GetName().Version)
+
+      - name: Self-test (settings repair / webhook encryption / version parse)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path out/MintLite.exe).Path -ArgumentList '--selftest-settings','st-settings.txt' -Wait -PassThru
+          Get-Content st-settings.txt
+          if ($p.ExitCode -ne 0) { throw 'settings self-test failed' }
+
+      - name: Self-test (translation engine, Google suggest)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path out/MintLite.exe).Path -ArgumentList '--selftest-translate','st-translate.txt' -Wait -PassThru
+          Get-Content st-translate.txt
+          if ($p.ExitCode -ne 0) { throw 'translate self-test failed' }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/MintLite | Out-Null
+          Copy-Item -Recurse out/* dist/MintLite/
+          Copy-Item README.md, USAGE.md, CHANGELOG.md dist/MintLite/ -ErrorAction SilentlyContinue
+          Compress-Archive -Path dist/MintLite -DestinationPath "MintLite-$env:VER.zip" -Force
+          $h = (Get-FileHash "MintLite-$env:VER.zip" -Algorithm SHA256).Hash.ToLower()
+          "$h  MintLite-$env:VER.zip" | Out-File -Encoding ascii "MintLite-$env:VER.zip.sha256"
+          Get-Content "MintLite-$env:VER.zip.sha256"
+
+      - name: Release (zip + sha256)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete "mintlite-v$env:VER" --yes --cleanup-tag 2>$null
+          gh release create "mintlite-v$env:VER" "MintLite-$env:VER.zip" "MintLite-$env:VER.zip.sha256" --title "MintLite $env:VER" --notes-file CHANGELOG.md --target ${{ github.sha }}
+          if ($LASTEXITCODE -ne 0) { throw 'release create failed' }
+
+      - name: Self-test (GitHub release check, download, SHA-256, extract)
+        shell: pwsh
+        env:
+          MINTLITE_GH_TOKEN: ${{ github.token }}
+        run: |
+          Start-Sleep -Seconds 5
+          $p = Start-Process -FilePath (Resolve-Path out/MintLite.exe).Path -ArgumentList '--selftest-update','st-update.txt','download' -Wait -PassThru
+          Get-Content st-update.txt
+          if ($p.ExitCode -ne 0) { throw 'update self-test failed' }
+
+      - name: Self-test (Discord notification)
+        if: env.HAS_HOOK == 'true'
+        shell: pwsh
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          MINTLITE_TITLE: 'MintLite の新しいバージョンをリリースしました'
+          MINTLITE_BODY: 'GitHub Releases の自動更新テストを通過しました(ダウンロード→SHA-256検証→展開)。設定の「アップデートを確認」から更新できます。'
+          MINTLITE_URL: 'https://github.com/jasodayoYT/MintServer-Lab/releases'
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path out/MintLite.exe).Path -ArgumentList '--selftest-discord','st-discord.txt' -Wait -PassThru
+          Get-Content st-discord.txt
+          if ($p.ExitCode -ne 0) { throw 'discord self-test failed' }
+
+      - name: Discord not verified (no secret)
+        if: env.HAS_HOOK != 'true'
+        shell: pwsh
+        run: Write-Host 'DISCORD_WEBHOOK_URL secret is not set; Discord delivery was NOT verified.'

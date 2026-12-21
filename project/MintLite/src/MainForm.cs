@@ -1,0 +1,1150 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+
+namespace MintLite
+{
+    class Tab
+    {
+        public Panel Host;
+        public CoreWebView2Controller Ctl;
+        public CoreWebView2 Web;
+        public string Url = "";
+        public string HostName = "";
+        public string Title = "新しいタブ";
+        public int Blocked;
+        public bool Busy, Creating, Closed, Suspended, Translated, Pinned, NoNav;
+        public DateTime AudibleUntil = DateTime.MinValue;
+        public DateTime Last = DateTime.Now;
+    }
+
+    partial class MainForm : Form
+    {
+        CoreWebView2Environment env;
+        readonly List<Tab> tabs = new List<Tab>();
+        Tab cur;
+        Settings S;
+        List<Bookmark> BM;
+        List<HistoryItem> HIST;
+        List<SitePermission> PERMS;
+        List<VaultEntry> VAULT;
+        readonly List<DownloadItem> DOWNLOADS = new List<DownloadItem>();
+        readonly Stack<string> closed = new Stack<string>();
+        readonly string startUrl;
+        readonly bool inPrivate;
+        long totalBlocked;
+        ThemePalette theme;
+
+        readonly TabBar bar = new TabBar();
+        readonly Panel toolbar = new Panel();
+        readonly BookmarkBar bmBar = new BookmarkBar();
+        readonly Panel content = new Panel();
+        readonly IconButton back = new IconButton("←", 11f, "\uE72B"), fwd = new IconButton("→", 11f, "\uE72A"), reload = new IconButton("↻", 11f, "\uE72C");
+        readonly Label lockIcon = new Label();
+        readonly IconButton star = new IconButton("☆", 11f, "\uE734");
+        readonly IconButton transBtn = new IconButton("翻訳", 9f);
+        readonly IconButton shield = new IconButton("", 9f) { Painter = Gfx.Shield };
+        readonly IconButton pipBtn = new IconButton("PiP", 9f) { Painter = Gfx.Pip };
+        readonly IconButton dlBtn = new IconButton("↓", 11f, "\uE896");
+        readonly IconButton accBtn = new IconButton("●", 11f, "\uE77B");
+        readonly IconButton menu = new IconButton("⋮", 12f, "\uE712");
+        readonly IconButton vMin = new IconButton("—", 8.5f, "\uE921"), vMax = new IconButton("□", 8.5f, "\uE922"), vClose = new IconButton("✕", 8.5f, "\uE8BB");
+        readonly Pill pill = new Pill();
+        readonly TextBox addr = new TextBox();
+        readonly ListBox suggest = new ListBox();
+        readonly List<string> suggestUrls = new List<string>();
+        readonly Timer powerTimer = new Timer();
+
+        public MainForm(string url, bool privateMode = false)
+        {
+            startUrl = url;
+            inPrivate = privateMode;
+            S = Store.Load<Settings>("settings.json");
+            BM = Store.Load<List<Bookmark>>("bookmarks.json");
+            HIST = Store.Load<List<HistoryItem>>("history.json");
+            PERMS = Store.Load<List<SitePermission>>("permissions.json");
+            VAULT = Store.Load<List<VaultEntry>>("vault.json");
+
+            bool fixedS = S.Repair();
+            if (!string.IsNullOrEmpty(S.DiscordWebhook) && !S.DiscordWebhook.StartsWith("dpapi:")) { S.WebhookPlain = S.DiscordWebhook; fixedS = true; }
+            UpdateChecker.Token = S.GitHubTokenPlain;
+            if (S.Ver < 7)
+            {
+                S.Ver = 7;
+                if (S.SleepMinutes == 5) S.SleepMinutes = 15;
+                if (S.SuspendSeconds == 15) S.SuspendSeconds = 30;
+                fixedS = true;
+            }
+            if (fixedS && !inPrivate) Store.Save("settings.json", S);
+            LoadUi();
+
+            PageResources.EnsureAll();
+            Blocker.EnsureUserFile();
+            Blocker.Load();
+            Plugins.Load();
+
+            Text = inPrivate ? "MintLite (シークレット)" : "MintLite";
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            Size = new Size(1280, 820);
+            MinimumSize = new Size(520, 340);
+            StartPosition = FormStartPosition.CenterScreen;
+            Font = AppFonts.UI(9f);
+            KeyPreview = true;
+
+            content.Dock = DockStyle.Fill; content.BackColor = Color.White;
+            toolbar.Dock = DockStyle.Top; toolbar.Height = 46;
+            toolbar.Controls.AddRange(new Control[] { back, fwd, reload, pill, transBtn, shield, pipBtn, dlBtn, accBtn, menu, vMin, vMax, vClose });
+            pill.Controls.Add(lockIcon); pill.Controls.Add(addr); pill.Controls.Add(star);
+            SetLock("search");
+            lockIcon.TextAlign = ContentAlignment.MiddleCenter;
+            lockIcon.BackColor = Color.Transparent;
+            addr.Font = AppFonts.UI(10.5f);
+            addr.BorderStyle = BorderStyle.None;
+            toolbar.Paint += (s, e) => { using (var bp = new Pen(theme.SepLine)) e.Graphics.DrawLine(bp, 0, toolbar.Height - 1, toolbar.Width, toolbar.Height - 1); };
+
+            bmBar.Items = BM;
+            bmBar.Visible = S.ShowBookmarksBar;
+            bmBar.Navigate += u => Go(u);
+
+            Controls.Add(content);
+            Controls.Add(bmBar);
+            Controls.Add(bar);
+            Controls.Add(toolbar);
+            suggest.Visible = false;
+            suggest.BorderStyle = BorderStyle.FixedSingle;
+            suggest.Font = AppFonts.UI(10f);
+            suggest.Click += (s, e) => PickSuggest();
+            Controls.Add(suggest);
+            suggest.BringToFront();
+
+            ApplyTabLayout();
+            ApplyTheme();
+
+            toolbar.Resize += (s, e) => LayoutBar();
+            SizeChanged += (s, e) =>
+            {
+                bar.IsMaximized = WindowState == FormWindowState.Maximized;
+                Padding = WindowState == FormWindowState.Maximized ? new Padding(7, 7, 7, 0) : Padding.Empty;
+                bar.Invalidate();
+                if (WindowState == FormWindowState.Minimized) TrimWorkingSets();
+            };
+            LayoutBar();
+
+            back.Click += (s, e) => { if (cur != null && cur.Web != null && cur.Web.CanGoBack) cur.Web.GoBack(); };
+            fwd.Click += (s, e) => { if (cur != null && cur.Web != null && cur.Web.CanGoForward) cur.Web.GoForward(); };
+            reload.Click += (s, e) => { if (cur != null && cur.Web != null) { if (cur.Busy) cur.Web.Stop(); else cur.Web.Reload(); } };
+            star.Click += (s, e) => ToggleBookmark();
+            transBtn.Click += (s, e) => Fire(TranslateCurrentAsync());
+            shield.Click += (s, e) => { S.Block = !S.Block; UpdateShield(); };
+            pipBtn.Click += (s, e) => { if (cur != null && cur.Web != null) Fire(cur.Web.ExecuteScriptAsync(WebScripts.PipScript)); };
+            dlBtn.Click += (s, e) => OpenOrFocusPage("https://mint.local/downloads.html", "ダウンロード");
+            accBtn.Click += (s, e) => OpenOrFocusPage("https://mint.local/account.html", "アカウント");
+            menu.Click += (s, e) => ShowMenu();
+
+            vMin.Click += (s, e) => WindowState = FormWindowState.Minimized;
+            vMax.Click += (s, e) => WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+            vClose.Click += (s, e) => Close();
+
+            addr.TextChanged += (s, e) => { if (addr.Focused) UpdateSuggest(); };
+            addr.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Down && suggest.Visible && suggest.Items.Count > 0) { e.Handled = true; suggest.SelectedIndex = Math.Min(suggest.Items.Count - 1, suggest.SelectedIndex + 1); }
+                else if (e.KeyCode == Keys.Up && suggest.Visible && suggest.Items.Count > 0) { e.Handled = true; suggest.SelectedIndex = Math.Max(0, suggest.SelectedIndex - 1); }
+                else if (e.KeyCode == Keys.Enter)
+                {
+                    e.SuppressKeyPress = true;
+                    if (suggest.Visible && suggest.SelectedIndex >= 0 && suggest.SelectedIndex < suggestUrls.Count)
+                    {
+                        string u = suggestUrls[suggest.SelectedIndex];
+                        suggest.Visible = false;
+                        Go(u);
+                    }
+                    else { suggest.Visible = false; Go(addr.Text); }
+                }
+                else if (e.KeyCode == Keys.Escape) { suggest.Visible = false; UpdateAddr(true); }
+            };
+            addr.GotFocus += (s, e) => { pill.Active = true; addr.BackColor = theme.PillFocusBg; BeginInvoke((Action)(() => addr.SelectAll())); };
+            addr.LostFocus += (s, e) => { pill.Active = false; addr.BackColor = theme.PillBg; BeginInvoke((Action)(() => { if (!suggest.Focused) suggest.Visible = false; })); };
+
+            bar.SelectTab += i => { if (i >= 0 && i < tabs.Count) Fire(SelectTabAsync(tabs[i])); };
+            bar.CloseTab += i => { if (i >= 0 && i < tabs.Count) CloseTab(tabs[i]); };
+            bar.RightClickTab += ShowTabContextMenu;
+            bar.NewTab += () => NewBlank();
+            bar.MinimizeWin += () => WindowState = FormWindowState.Minimized;
+            bar.MaximizeWin += () => WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+            bar.CloseWin += () => Close();
+
+            powerTimer.Interval = 20000;
+            powerTimer.Tick += (s, e) => Fire(PowerTickAsync());
+            powerTimer.Start();
+
+            Load += (s, e) => { InitMem(); Fire(InitAsync()); };
+            FormClosing += (s, e) => SaveAll();
+        }
+
+        static async void Fire(Task t) { try { await t; } catch { } }
+
+        void ApplyTheme()
+        {
+            theme = ThemePalette.For(S, inPrivate);
+            ThemePalette.Current = theme;
+            BackColor = theme.StripBg;
+            content.BackColor = theme.IsDark ? Color.FromArgb(32, 33, 36) : Color.White;
+            bar.ApplyTheme(theme);
+            toolbar.BackColor = theme.ToolbarBg;
+            bmBar.BackColor = theme.ToolbarBg;
+            pill.ApplyTheme(theme);
+            addr.BackColor = pill.Active ? theme.PillFocusBg : theme.PillBg;
+            addr.ForeColor = theme.TextActive;
+            lockIcon.ForeColor = theme.TextSub;
+            foreach (var b in new[] { back, fwd, reload, star, pipBtn, dlBtn, accBtn, menu, vMin, vMax, vClose })
+                b.ForeColor = theme.TextNormal;
+            suggest.BackColor = theme.MenuBg; suggest.ForeColor = theme.TextActive;
+            foreach (var t in tabs) { t.Host.BackColor = content.BackColor; ApplyColorScheme(t); }
+            UpdateShield();
+            UpdateTransBtn();
+            UpdateAccountBtn();
+            toolbar.Invalidate(true); bmBar.Invalidate(); bar.Invalidate();
+        }
+
+        void ApplyTabLayout()
+        {
+            SuspendLayout();
+            Controls.Clear();
+            bar.SetVertical(S.VerticalTabs);
+            if (S.VerticalTabs)
+            {
+                Controls.Add(content);
+                Controls.Add(bar);
+                Controls.Add(bmBar);
+                Controls.Add(toolbar);
+            }
+            else
+            {
+                Controls.Add(content);
+                Controls.Add(bmBar);
+                Controls.Add(toolbar);
+                Controls.Add(bar);
+            }
+            Controls.Add(suggest); suggest.BringToFront();
+            vMin.Visible = vMax.Visible = vClose.Visible = S.VerticalTabs;
+            ResumeLayout();
+            LayoutBar();
+        }
+
+        void LayoutBar()
+        {
+            int h = toolbar.Height, bw = 32, y = (h - bw) / 2, x = 10;
+            foreach (var b in new[] { back, fwd, reload }) { b.SetBounds(x, y, bw, bw); x += bw + 2; }
+            int rightEdge = toolbar.Width - 10;
+            if (S.VerticalTabs)
+            {
+                vClose.SetBounds(rightEdge - 40, y, 40, bw);
+                vMax.SetBounds(vClose.Left - 40, y, 40, bw);
+                vMin.SetBounds(vMax.Left - 40, y, 40, bw);
+                rightEdge = vMin.Left - 6;
+            }
+            menu.SetBounds(rightEdge - bw, y, bw, bw);
+            accBtn.SetBounds(menu.Left - bw - 2, y, bw, bw);
+            dlBtn.SetBounds(accBtn.Left - bw - 2, y, bw, bw);
+            pipBtn.SetBounds(dlBtn.Left - bw - 2, y, bw, bw);
+            int sw = shield.PreferredWidth(40);
+            shield.SetBounds(pipBtn.Left - sw - 4, y, sw, bw);
+            int tw = transBtn.PreferredWidth(48);
+            transBtn.SetBounds(shield.Left - tw - 2, y, tw, bw);
+            int pl = x + 6, pr = transBtn.Left - 8;
+            pill.SetBounds(pl, (h - 34) / 2, Math.Max(120, pr - pl), 34);
+            lockIcon.SetBounds(8, 2, 24, 30);
+            star.SetBounds(pill.Width - 34, 1, 32, 32);
+            int ah = addr.PreferredHeight;
+            addr.SetBounds(36, (34 - ah) / 2, Math.Max(50, pill.Width - 36 - 38), ah);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            const int WM_NCCALCSIZE = 0x0083;
+            const int WM_NCHITTEST = 0x0084;
+            if (m.Msg == WM_NCCALCSIZE && m.WParam != IntPtr.Zero) { m.Result = IntPtr.Zero; return; }
+            if (m.Msg == WM_NCHITTEST)
+            {
+                base.WndProc(ref m);
+                if (WindowState != FormWindowState.Maximized && !fsActive && (int)m.Result == 1)
+                {
+                    Point pt = PointToClient(new Point(m.LParam.ToInt32() & 0xFFFF, m.LParam.ToInt32() >> 16));
+                    const int grip = 6;
+                    bool l = pt.X < grip, r = pt.X >= Width - grip, t = pt.Y < grip, b = pt.Y >= Height - grip;
+                    if (t && l) { m.Result = (IntPtr)13; return; }
+                    if (t && r) { m.Result = (IntPtr)14; return; }
+                    if (b && l) { m.Result = (IntPtr)16; return; }
+                    if (b && r) { m.Result = (IntPtr)17; return; }
+                    if (l) { m.Result = (IntPtr)10; return; }
+                    if (r) { m.Result = (IntPtr)11; return; }
+                    if (t) { m.Result = (IntPtr)12; return; }
+                    if (b) { m.Result = (IntPtr)15; return; }
+                    if (!S.VerticalTabs && pt.Y < bar.Height) { m.Result = (IntPtr)2; return; }
+                }
+                else if (WindowState == FormWindowState.Maximized && (int)m.Result == 1 && !S.VerticalTabs)
+                {
+                    Point pt = PointToClient(new Point(m.LParam.ToInt32() & 0xFFFF, m.LParam.ToInt32() >> 16));
+                    if (pt.Y < bar.Height + Padding.Top) { m.Result = (IntPtr)2; return; }
+                }
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        async Task InitAsync()
+        {
+            try
+            {
+                int limit = Math.Max(1, Math.Min(8, S.RendererLimit));
+                string args =
+                    "--renderer-process-limit=" + limit +
+                    " --disk-cache-size=" + (Math.Max(16, Math.Min(1024, S.CacheMb)) * 1048576L) +
+                    " --media-cache-size=16777216" +
+                    " --disable-background-networking" +
+                    " --disable-component-update" +
+                    " --disable-domain-reliability" +
+                    " --disable-breakpad" +
+                    " --disable-sync" +
+                    " --disable-extensions" +
+                    " --metrics-recording-only" +
+                    " --no-pings" +
+                    " --disable-speech-api" +
+                    " --autoplay-policy=user-gesture-required" +
+                    " --enable-features=UseEcoQoSForBackgroundProcess" +
+                    " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,msSmartScreenProtection,Translate" +
+                    (S.KeepMediaAlive ? ",IntensiveWakeUpThrottling,CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows" : "");
+                if (!S.HardwareAccel) args += " --disable-gpu";
+
+                var opts = new CoreWebView2EnvironmentOptions(args, S.TranslateLang);
+                env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Store.Dir, "WebView2"), opts);
+
+                if (!inPrivate && S.Restore && S.Tabs.Count > 0)
+                {
+                    foreach (var st in S.Tabs) { var rt = AddTab(st.Url, st.Title, false); rt.Pinned = st.Pinned; }
+                    await SelectTabAsync(tabs[Math.Max(0, Math.Min(S.Active, tabs.Count - 1))]);
+                }
+                else NewHome();
+
+                if (!string.IsNullOrEmpty(startUrl))
+                {
+                    var t = AddTab(Resolve(startUrl), null, true);
+                    await SelectTabAsync(t);
+                }
+
+                if (S.CheckUpdates)
+                    Fire(CheckGitHubUpdateAsync(false, null));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("起動に失敗しました: " + ex.Message, "MintLite", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Close();
+            }
+        }
+
+        string GetNewTabUrl()
+        {
+            if (S.NewTabMode == "blank") return "about:blank";
+            if (S.NewTabMode == "custom" && Settings.IsValidPageUrl(S.NewTabUrl)) return S.NewTabUrl.Trim();
+            return "https://mint.local/newtab.html";
+        }
+
+        // ---------------------------------------------------------- タブ
+
+        Tab AddTab(string url, string title, bool afterCurrent)
+        {
+            var t = new Tab { Url = url ?? "" };
+            t.HostName = Blocker.ExtractHost(t.Url);
+            if (!string.IsNullOrEmpty(title)) t.Title = title;
+            t.Host = new Panel { Dock = DockStyle.Fill, Visible = false, BackColor = Color.White };
+            t.Host.Resize += (s, e) => { if (t.Ctl != null) t.Ctl.Bounds = t.Host.ClientRectangle; };
+            content.Controls.Add(t.Host);
+            int idx = afterCurrent && cur != null ? tabs.IndexOf(cur) + 1 : tabs.Count;
+            tabs.Insert(idx, t);
+            RefreshBar();
+            return t;
+        }
+
+        void NewHome() { var t = AddTab("", null, false); Fire(SelectTabAsync(t)); }
+
+        void NewBlank()
+        {
+            var t = AddTab(GetNewTabUrl(), null, true);
+            Fire(SelectTabAsync(t));
+            FocusAddr();
+        }
+
+        async Task SelectTabAsync(Tab t)
+        {
+            if (t == null || t.Closed) return;
+            foreach (var x in tabs) x.Host.Visible = (x == t);
+            if (cur != null && cur != t && cur.Ctl != null)
+            {
+                cur.Ctl.IsVisible = false;
+                if (!MediaRecent(cur)) { try { cur.Web.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low; } catch { } }
+            }
+            cur = t; t.Last = DateTime.Now;
+            RefreshBar(); UpdateAddr(true); UpdateShield(); UpdateTransBtn();
+            await EnsureAsync(t);
+            if (cur == t && t.Ctl != null)
+            {
+                if (t.Suspended)
+                {
+                    try { t.Web.Resume(); } catch { }
+                    t.Suspended = false;
+                }
+                t.Ctl.IsVisible = true;
+                try { t.Web.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal; } catch { }
+                if (!addr.Focused) { try { t.Ctl.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); } catch { } }
+                htmlFs = t.Web.ContainsFullScreenElement; UpdateFs();
+            }
+        }
+
+        async Task EnsureAsync(Tab t)
+        {
+            if (t.Ctl != null || t.Creating || t.Closed || env == null) return;
+            t.Creating = true;
+            try
+            {
+                CoreWebView2Controller c;
+                if (inPrivate)
+                {
+                    var co = env.CreateCoreWebView2ControllerOptions();
+                    co.IsInPrivateModeEnabled = true;
+                    c = await env.CreateCoreWebView2ControllerAsync(t.Host.Handle, co);
+                }
+                else c = await env.CreateCoreWebView2ControllerAsync(t.Host.Handle);
+
+                if (t.Closed) { c.Close(); return; }
+                t.Ctl = c; t.Web = c.CoreWebView2;
+                c.Bounds = t.Host.ClientRectangle;
+                c.IsVisible = (t == cur);
+
+                var w = t.Web;
+                w.Settings.IsStatusBarEnabled = false;
+                w.Settings.IsGeneralAutofillEnabled = false;
+                w.Settings.IsPasswordAutosaveEnabled = false;
+                try { w.Profile.PreferredTrackingPreventionLevel = S.TrackingLevel == "strict" ? CoreWebView2TrackingPreventionLevel.Strict : S.TrackingLevel == "basic" ? CoreWebView2TrackingPreventionLevel.Basic : CoreWebView2TrackingPreventionLevel.Balanced; } catch { }
+                ApplyColorScheme(t);
+                try { c.DefaultBackgroundColor = theme.IsDark ? Color.FromArgb(32, 33, 36) : Color.White; } catch { }
+                w.SetVirtualHostNameToFolderMapping("mint.local", Store.PagesDir, CoreWebView2HostResourceAccessKind.Allow);
+
+                if (S.Block && S.CosmeticBlock)
+                    await w.AddScriptToExecuteOnDocumentCreatedAsync("if(location.hostname!=='mint.local'){" + Blocker.CosmeticScript + "}");
+                if (S.HoverPrefetch)
+                    await w.AddScriptToExecuteOnDocumentCreatedAsync(WebScripts.HoverPrefetchScript);
+                if (!inPrivate && (S.SavePasswords || S.AutoFillPasswords))
+                    await w.AddScriptToExecuteOnDocumentCreatedAsync(PwScript.Script);
+                if (S.MouseGestures)
+                    await w.AddScriptToExecuteOnDocumentCreatedAsync(WebScripts.GestureScript);
+
+                w.SourceChanged += (s, e) =>
+                {
+                    t.Url = w.Source;
+                    t.HostName = Blocker.ExtractHost(t.Url);
+                    t.Translated = false;
+                    if (t == cur) { UpdateAddr(false); UpdateTransBtn(); }
+                };
+
+                w.DocumentTitleChanged += (s, e) =>
+                {
+                    string nt = string.IsNullOrEmpty(w.DocumentTitle) ? "新しいタブ" : w.DocumentTitle;
+                    if (t.Title != nt) { t.Title = nt; RefreshBar(); }
+                };
+
+                w.NavigationStarting += (s, e) =>
+                {
+                    if (S.StripTracking)
+                    {
+                        string cleaned = Blocker.IsAuthUrl(e.Uri) ? e.Uri : TrackingCleaner.CleanUrl(e.Uri);
+                        if (cleaned != e.Uri && !e.IsRedirected) { e.Cancel = true; w.Navigate(cleaned); return; }
+                    }
+                    t.Busy = true; t.Blocked = 0; t.Translated = false;
+                    t.HostName = Blocker.ExtractHost(e.Uri);
+                    DnsWarmup.Prefetch(t.HostName);
+                    if (t == cur) { UpdateShield(); UpdateTransBtn(); reload.Text = "×"; reload.Glyph = "\uE711"; }
+                };
+
+                w.DOMContentLoaded += async (s, e) =>
+                {
+                    string pScript = Plugins.BuildInjectionScript(t.Url);
+                    if (!string.IsNullOrEmpty(pScript))
+                    {
+                        try { await w.ExecuteScriptAsync(pScript); } catch { }
+                    }
+                };
+
+                w.NavigationCompleted += async (s, e) =>
+                {
+                    t.Busy = false;
+                    if (t == cur) { reload.Text = "↻"; reload.Glyph = "\uE72C"; UpdateNav(); UpdateShield(); }
+                    RecordHistory(t.Title, t.Url);
+
+                    if (S.AutoTranslate && e.IsSuccess &&
+                        t.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase) &&
+                        !t.Url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string lang = await Translator.DetectPageLangAsync(w);
+                        if (!string.IsNullOrEmpty(lang) && !S.TranslateLang.StartsWith(lang, StringComparison.OrdinalIgnoreCase))
+                        {
+                            string st = await Translator.TranslatePageAsync(w, S.TranslateLang);
+                            if (st == "translated") { t.Translated = true; if (t == cur) UpdateTransBtn(); }
+                        }
+                    }
+                };
+
+                w.PermissionRequested += (s, e) => HandlePermission(e);
+                w.DownloadStarting += (s, e) => HandleDownload(e);
+                w.HistoryChanged += (s, e) => { if (t == cur) UpdateNav(); };
+                w.NewWindowRequested += async (s, e) =>
+                {
+                    bool popup = e.WindowFeatures.HasSize || e.WindowFeatures.HasPosition || string.IsNullOrEmpty(e.Uri) || e.Uri == "about:blank";
+                    if (!popup) { e.Handled = true; var nt0 = AddTab(e.Uri, null, true); Fire(SelectTabAsync(nt0)); return; }
+                    if (!e.IsUserInitiated) { e.Handled = true; return; }
+                    // ログイン用のポップアップは window.opener が必要なので、同じ環境の新しいタブをそのまま渡す
+                    var def = e.GetDeferral();
+                    try
+                    {
+                        var nt = AddTab("", "新しいウィンドウ", true);
+                        nt.NoNav = true;
+                        await SelectTabAsync(nt);
+                        if (nt.Web != null) e.NewWindow = nt.Web;
+                        nt.NoNav = false;
+                        e.Handled = true;
+                    }
+                    catch { e.Handled = true; }
+                    finally { def.Complete(); }
+                };
+                w.WindowCloseRequested += (s, e) => CloseTab(t);
+                w.ContainsFullScreenElementChanged += (s, e) => { if (t == cur) { htmlFs = w.ContainsFullScreenElement; UpdateFs(); } };
+                w.IsDocumentPlayingAudioChanged += (s, e) => { try { if (w.IsDocumentPlayingAudio) t.AudibleUntil = DateTime.Now.AddMinutes(3); } catch { } RefreshBar(); UpdateMusicMode(); };
+                w.FrameNavigationStarting += (s, e) =>
+                {
+                    if (S.Block && t.Url.IndexOf("mint.local", StringComparison.OrdinalIgnoreCase) < 0 && Blocker.IsBlocked(e.Uri, t.HostName)) { e.Cancel = true; t.Blocked++; totalBlocked++; }
+                };
+                w.ContextMenuRequested += (s, e) => OnContextMenuRequested(t, e);
+                w.WebMessageReceived += (s, e) => HandleWebMessage(t, e);
+
+                w.WebResourceRequested += (s, e) =>
+                {
+                    if (!S.Block || e.ResourceContext == CoreWebView2WebResourceContext.Document) return;
+                    if (Blocker.IsBlocked(e.Request.Uri, t.HostName))
+                    {
+                        e.Response = env.CreateWebResourceResponse(null, 403, "Blocked", "");
+                        t.Blocked++;
+                        totalBlocked++;
+                        if (t == cur && t.Blocked == 1) UpdateShield();
+                    }
+                };
+                w.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Script);
+                w.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.XmlHttpRequest);
+                w.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Fetch);
+                w.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Ping);
+                w.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Other);
+
+                c.AcceleratorKeyPressed += (s, e) =>
+                {
+                    if (e.KeyEventKind == CoreWebView2KeyEventKind.KeyDown || e.KeyEventKind == CoreWebView2KeyEventKind.SystemKeyDown)
+                        if (HandleKey((Keys)e.VirtualKey)) e.Handled = true;
+                };
+
+                if (!t.NoNav)
+                {
+                    string u = string.IsNullOrEmpty(t.Url) ? GetNewTabUrl() : t.Url;
+                    w.Navigate(u);
+                }
+            }
+            finally { t.Creating = false; }
+        }
+
+        void HandlePermission(CoreWebView2PermissionRequestedEventArgs e)
+        {
+            string origin = Blocker.ExtractHost(e.Uri);
+            string kind = e.PermissionKind.ToString();
+            if (origin == "mint.local" && e.PermissionKind == CoreWebView2PermissionKind.Geolocation) { e.State = CoreWebView2PermissionState.Allow; return; }
+            var saved = PERMS.FirstOrDefault(p => p.Origin == origin && p.Kind == kind);
+            if (saved != null)
+            {
+                e.State = saved.Allow ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+                return;
+            }
+            if (e.PermissionKind == CoreWebView2PermissionKind.Notifications)
+            {
+                e.State = CoreWebView2PermissionState.Deny;
+                PERMS.Add(new SitePermission { Origin = origin, Kind = kind, Allow = false });
+                Store.Save("permissions.json", PERMS);
+                return;
+            }
+            if (e.PermissionKind == CoreWebView2PermissionKind.Camera ||
+                e.PermissionKind == CoreWebView2PermissionKind.Microphone ||
+                e.PermissionKind == CoreWebView2PermissionKind.Geolocation)
+            {
+                var dr = MessageBox.Show(origin + " が " + kind + " へのアクセスを求めています。許可しますか？", "MintLite サイト権限", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                bool allow = dr == DialogResult.Yes;
+                e.State = allow ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+                PERMS.Add(new SitePermission { Origin = origin, Kind = kind, Allow = allow });
+                Store.Save("permissions.json", PERMS);
+            }
+        }
+
+        void HandleDownload(CoreWebView2DownloadStartingEventArgs e)
+        {
+            PrepareDownload(e);
+            if (e.Cancel) return;
+            var op = e.DownloadOperation;
+            var item = new DownloadItem
+            {
+                FileName = Path.GetFileName(e.ResultFilePath),
+                Path = e.ResultFilePath,
+                Url = op.Uri,
+                State = "ダウンロード中",
+                Total = (long)(op.TotalBytesToReceive ?? 0),
+                Time = DateTime.Now.ToString("HH:mm:ss")
+            };
+            DOWNLOADS.Insert(0, item);
+            dlBtn.ForeColor = theme.Accent;
+
+            op.BytesReceivedChanged += (s, ev) => { item.Received = op.BytesReceived; item.Total = (long)(op.TotalBytesToReceive ?? 0); };
+            op.StateChanged += (s, ev) =>
+            {
+                item.State = op.State == CoreWebView2DownloadState.Completed ? "完了" :
+                             op.State == CoreWebView2DownloadState.Interrupted ? "中断" : "ダウンロード中";
+                if (op.State == CoreWebView2DownloadState.Completed) dlBtn.ForeColor = theme.TextNormal;
+            };
+        }
+
+        void HandleWebMessage(Tab t, CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            try
+            {
+                var msg = Store.J.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);
+                if (msg == null) return;
+
+                if (msg.ContainsKey("mintCred")) { OnCredCaptured(t, e.Source, msg["mintCred"]); return; }
+                if (msg.ContainsKey("mintCredReq")) { OnCredRequest(t, e.Source, null); return; }
+                if (msg.ContainsKey("mintCredPick")) { var pk = msg["mintCredPick"] as Dictionary<string, object>; if (pk != null && pk.ContainsKey("u")) OnCredRequest(t, e.Source, Convert.ToString(pk["u"])); return; }
+                if (msg.ContainsKey("mintDns"))
+                {
+                    DnsWarmup.Prefetch(Convert.ToString(msg["mintDns"]));
+                    return;
+                }
+                if (msg.ContainsKey("mintGesture") && S.MouseGestures)
+                {
+                    string g = Convert.ToString(msg["mintGesture"]);
+                    if (g == "L" && t.Web != null && t.Web.CanGoBack) t.Web.GoBack();
+                    else if (g == "R" && t.Web != null && t.Web.CanGoForward) t.Web.GoForward();
+                    else if (g == "DR") CloseTab(t);
+                    else if (g == "UD" && t.Web != null) t.Web.Reload();
+                    else if (g == "U" && t.Web != null) Fire(t.Web.ExecuteScriptAsync("window.scrollTo({top:0,behavior:'smooth'})"));
+                    else if (g == "D" && t.Web != null) Fire(t.Web.ExecuteScriptAsync("window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'})"));
+                    return;
+                }
+
+                if (string.IsNullOrEmpty(e.Source) || !e.Source.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase))
+                    return;
+                if (!msg.ContainsKey("cmd")) return;
+                string cmd = Convert.ToString(msg["cmd"]);
+
+                if (HandleExtraMessage(t, cmd, msg)) { }
+                else if (cmd == "navigate" && msg.ContainsKey("query")) Go(Convert.ToString(msg["query"]));
+                else if (cmd == "getNewTabData")
+                {
+                    int sleeping = tabs.Count(x => (x.Ctl == null || x.Suspended) && x != cur);
+                    var acc = AccountManager.GetByEmail(S.ActiveAccountEmail);
+                    t.Web.PostWebMessageAsJson(Store.J.Serialize(new
+                    {
+                        cmd = "newTabData",
+                        bookmarks = BM,
+                        memMb = GetTotalMemoryMb(),
+                        tabs = tabs.Count,
+                        sleeping = sleeping,
+                        blocked = totalBlocked,
+                        accountName = acc != null ? acc.Name : ""
+                    }));
+                }
+                else if (cmd == "getSettings") SendSettingsToWeb(t.Web);
+                else if (cmd == "saveSettings")
+                {
+                    SaveSettingsFrom(t, msg);
+                }
+                else if (cmd == "clearPermissions") { PERMS.Clear(); Store.Save("permissions.json", PERMS); SendSettingsToWeb(t.Web); }
+                else if (cmd == "checkUpdateNow") { Fire(CheckGitHubUpdateAsync(true, t.Web)); }
+                else if (cmd == "openBlocklist") { Blocker.EnsureUserFile(); OpenData("blocklist.txt", ""); }
+                else if (cmd == "reloadBlocker") { Blocker.Load(); SendSettingsToWeb(t.Web); t.Web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "toast", text = "再読み込み完了 (" + Blocker.Count + "件)" })); }
+                else if (cmd == "togglePlugin") { Plugins.Toggle(Convert.ToString(msg["id"]), Convert.ToBoolean(msg["enabled"])); }
+                else if (cmd == "createSamplePlugin") { Plugins.CreateSamplePlugin(); SendSettingsToWeb(t.Web); }
+                else if (cmd == "openPluginsDir") { Plugins.EnsureDir(); Process.Start("explorer.exe", Store.PluginsDir); }
+                else if (cmd == "reloadPlugins") { Plugins.Load(); SendSettingsToWeb(t.Web); }
+                else if (cmd == "editPage") { string full = Path.Combine(Store.PagesDir, Path.GetFileName(Convert.ToString(msg["page"]))); if (File.Exists(full)) Process.Start("notepad.exe", "\"" + full + "\""); }
+                else if (cmd == "clearData") ClearBrowsingDataAsync(t.Web);
+                else if (cmd == "getHistory") t.Web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "historyData", items = HIST }));
+                else if (cmd == "clearHistory") { HIST.Clear(); Store.Save("history.json", HIST); }
+                else if (cmd == "getDownloads") t.Web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "downloadsData", items = DOWNLOADS }));
+                else if (cmd == "openDownloadFolder") { string p = Convert.ToString(msg["path"]); if (File.Exists(p)) Process.Start("explorer.exe", "/select,\"" + p + "\""); }
+                else if (cmd == "getTasks") SendTasksToWeb(t.Web);
+                else if (cmd == "trimMemory") { TrimWorkingSets(); SendTasksToWeb(t.Web); }
+                else if (cmd == "sleepTab")
+                {
+                    int idx = Convert.ToInt32(msg["index"]);
+                    if (idx >= 0 && idx < tabs.Count && tabs[idx] != cur && tabs[idx].Ctl != null)
+                    {
+                        try { tabs[idx].Ctl.Close(); } catch { }
+                        tabs[idx].Ctl = null; tabs[idx].Web = null; tabs[idx].Suspended = false;
+                        TrimWorkingSets(); RefreshBar(); SendTasksToWeb(t.Web);
+                    }
+                }
+                else if (cmd == "closeTabIdx")
+                {
+                    int idx = Convert.ToInt32(msg["index"]);
+                    if (idx >= 0 && idx < tabs.Count) { CloseTab(tabs[idx]); if (t.Web != null) SendTasksToWeb(t.Web); }
+                }
+                else if (cmd == "getAccountData") SendAccountToWeb(t.Web, null);
+                else if (cmd == "loginAccount")
+                {
+                    AccountRecord acc;
+                    string err = AccountManager.Login(Convert.ToString(msg["email"]), Convert.ToString(msg["password"]), out acc);
+                    if (err == null && acc != null) { S.ActiveAccountEmail = acc.Email; Store.Save("settings.json", S); UpdateAccountBtn(); }
+                    SendAccountToWeb(t.Web, err);
+                }
+                else if (cmd == "registerAccount")
+                {
+                    AccountRecord acc;
+                    string err = AccountManager.Register(Convert.ToString(msg["email"]), Convert.ToString(msg["name"]), Convert.ToString(msg["password"]), out acc);
+                    if (err == null && acc != null) { S.ActiveAccountEmail = acc.Email; Store.Save("settings.json", S); UpdateAccountBtn(); }
+                    SendAccountToWeb(t.Web, err);
+                }
+                else if (cmd == "logout") { S.ActiveAccountEmail = ""; Store.Save("settings.json", S); UpdateAccountBtn(); SendAccountToWeb(t.Web, null); }
+                else if (cmd == "addVault")
+                {
+                    VAULT.Add(new VaultEntry
+                    {
+                        Site = SiteOf(Convert.ToString(msg["site"]).Contains("/") ? Convert.ToString(msg["site"]) : "https://" + Convert.ToString(msg["site"])),
+                        Username = Convert.ToString(msg["username"]),
+                        EncryptedPassword = AccountManager.Protect(Convert.ToString(msg["password"])),
+                        Updated = DateTime.Now.ToString("yyyy-MM-dd HH:mm")
+                    });
+                    Store.Save("vault.json", VAULT);
+                    SendAccountToWeb(t.Web, null);
+                }
+                else if (cmd == "deleteVault")
+                {
+                    int idx = Convert.ToInt32(msg["index"]);
+                    if (idx >= 0 && idx < VAULT.Count) { VAULT.RemoveAt(idx); Store.Save("vault.json", VAULT); }
+                    SendAccountToWeb(t.Web, null);
+                }
+                else if (cmd == "searchLocal" && msg.ContainsKey("query"))
+                {
+                    string q = Convert.ToString(msg["query"]).ToLowerInvariant();
+                    var hits = BM.Where(b => (b.Title ?? "").ToLowerInvariant().Contains(q) || (b.Url ?? "").ToLowerInvariant().Contains(q))
+                                 .Select(b => new { b.Title, b.Url })
+                                 .Concat(HIST.Where(h => (h.Title ?? "").ToLowerInvariant().Contains(q) || (h.Url ?? "").ToLowerInvariant().Contains(q))
+                                             .Select(h => new { h.Title, h.Url }))
+                                 .GroupBy(x => x.Url).Select(g => g.First()).Take(8).ToList();
+                    t.Web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "searchLocalResults", items = hits }));
+                }
+            }
+            catch { }
+        }
+
+        void SendAccountToWeb(CoreWebView2 web, string error)
+        {
+            var acc = AccountManager.GetByEmail(S.ActiveAccountEmail);
+            web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "accountData", account = acc, vault = VaultListForWeb(), error = error ?? "", savePasswords = S.SavePasswords, autoFill = S.AutoFillPasswords, never = S.NeverSaveSites ?? "" }));
+        }
+
+        void SendTasksToWeb(CoreWebView2 web)
+        {
+            var list = tabs.Select((tb, i) => new
+            {
+                index = i,
+                title = tb.Title,
+                url = tb.Url,
+                active = tb == cur,
+                state = tb == cur ? "アクティブ" : (tb.Ctl == null ? "スリープ(0MB)" : (tb.Suspended ? "サスペンド(CPU 0%)" : "待機中"))
+            }).ToList();
+            web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "tasksData", memMb = GetTotalMemoryMb(), tabs = list }));
+        }
+
+        void SendSettingsToWeb(CoreWebView2 web)
+        {
+            var plist = Plugins.List.Select(p => new { id = p.Manifest.id, name = p.Manifest.name, version = p.Manifest.version, description = p.Manifest.description, enabled = p.Manifest.enabled }).ToList();
+            var sd = Store.J.Deserialize<Dictionary<string, object>>(Store.J.Serialize(S));
+            sd.Remove("DiscordWebhook"); sd.Remove("GitHubToken"); sd.Remove("Tabs");
+            web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "settingsData", settings = sd, webhookSet = !string.IsNullOrEmpty(S.DiscordWebhook), tokenSet = !string.IsNullOrEmpty(S.GitHubToken), version = UpdateChecker.CurrentVersion, isDark = theme.IsDark, blockCount = Blocker.Count, memMb = GetTotalMemoryMb(), plugins = plist, permissions = PERMS, defaults = new { search = Settings.DefaultSearch, newTab = Settings.DefaultNewTab } }));
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool Process32First(IntPtr hSnapshot, ref PROCESSENTRY32 lppe);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool Process32Next(IntPtr hSnapshot, ref PROCESSENTRY32 lppe);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr hObject);
+        [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        struct PROCESSENTRY32 { public uint dwSize, cntUsage, th32ProcessID; public IntPtr th32DefaultHeapID; public uint th32ModuleID, cntThreads, th32ParentProcessID; public int pcPriClassBase; public uint dwFlags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile; }
+
+        static List<int> GetMintProcessTreeIds()
+        {
+            int selfPid;
+            using (var cp = Process.GetCurrentProcess()) selfPid = cp.Id;
+            var children = new Dictionary<int, List<int>>();
+            IntPtr snap = CreateToolhelp32Snapshot(2, 0);
+            if (snap != IntPtr.Zero && snap != new IntPtr(-1))
+            {
+                try
+                {
+                    var pe = new PROCESSENTRY32 { dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32)) };
+                    if (Process32First(snap, ref pe))
+                    {
+                        do
+                        {
+                            int pid = (int)pe.th32ProcessID, ppid = (int)pe.th32ParentProcessID;
+                            List<int> list;
+                            if (!children.TryGetValue(ppid, out list)) { list = new List<int>(); children[ppid] = list; }
+                            list.Add(pid);
+                        } while (Process32Next(snap, ref pe));
+                    }
+                }
+                finally { CloseHandle(snap); }
+            }
+            var result = new List<int>();
+            var q = new Queue<int>();
+            q.Enqueue(selfPid);
+            while (q.Count > 0)
+            {
+                int id = q.Dequeue();
+                result.Add(id);
+                List<int> kids;
+                if (children.TryGetValue(id, out kids)) foreach (var k in kids) q.Enqueue(k);
+            }
+            return result;
+        }
+
+        static void TrimWorkingSets()
+        {
+            foreach (int pid in GetMintProcessTreeIds())
+                try { using (var p = Process.GetProcessById(pid)) SetProcessWorkingSetSize(p.Handle, new IntPtr(-1), new IntPtr(-1)); } catch { }
+        }
+
+        static int GetTotalMemoryMb()
+        {
+            long bytes = 0;
+            foreach (int pid in GetMintProcessTreeIds())
+                try { using (var p = Process.GetProcessById(pid)) bytes += p.WorkingSet64; } catch { }
+            return (int)(bytes / (1024 * 1024));
+        }
+
+        void CloseTab(Tab t)
+        {
+            if (t.Closed) return;
+            if (!string.IsNullOrEmpty(t.Url) && !t.Url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase))
+                closed.Push(t.Url);
+            int i = tabs.IndexOf(t);
+            t.Closed = true;
+            tabs.Remove(t);
+            content.Controls.Remove(t.Host);
+            if (t.Ctl != null) { try { t.Ctl.Close(); } catch { } t.Ctl = null; t.Web = null; }
+            t.Host.Dispose();
+            if (tabs.Count == 0) { cur = null; NewHome(); return; }
+            if (t == cur) Fire(SelectTabAsync(tabs[Math.Min(i, tabs.Count - 1)]));
+            else RefreshBar();
+        }
+
+        void Cycle(int d)
+        {
+            if (tabs.Count < 2 || cur == null) return;
+            int i = (tabs.IndexOf(cur) + d + tabs.Count) % tabs.Count;
+            Fire(SelectTabAsync(tabs[i]));
+        }
+
+        async Task PowerTickAsync()
+        {
+            if (cur != null) cur.Last = DateTime.Now;
+            var now = DateTime.Now;
+            bool changed = false;
+            foreach (var t in tabs.ToList())
+            {
+                if (t == cur || t.Ctl == null || t.Busy || t.Closed) continue;
+                var idleSec = (now - t.Last).TotalSeconds;
+                if (idleSec < S.SuspendSeconds) continue;
+                if (S.KeepMediaAlive && await MediaActiveAsync(t)) { try { t.Web.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal; } catch { } continue; }
+                if (S.Sleep && !t.Pinned && idleSec >= S.SleepMinutes * 60)
+                {
+                    try { t.Ctl.Close(); } catch { }
+                    t.Ctl = null; t.Web = null; t.Suspended = false;
+                    changed = true; continue;
+                }
+                if (!t.Suspended)
+                {
+                    try { if (await t.Web.TrySuspendAsync()) { t.Suspended = true; changed = true; } } catch { }
+                }
+            }
+            if (changed) { TrimWorkingSets(); RefreshBar(); }
+        }
+
+        async Task TranslateCurrentAsync()
+        {
+            if (cur == null || cur.Web == null) return;
+            transBtn.Enabled = false;
+            try
+            {
+                string st = await Translator.TranslatePageAsync(cur.Web, S.TranslateLang);
+                if (st == "translated") cur.Translated = true;
+                else if (st == "reverted") cur.Translated = false;
+                else MessageBox.Show(this, st == "empty" ? "翻訳できるテキストが見つかりませんでした。" : "翻訳に失敗しました。ネットワークを確認してもう一度試してください。", "MintLite");
+                UpdateTransBtn();
+            }
+            finally { transBtn.Enabled = true; }
+        }
+
+        void RecordHistory(string title, string url)
+        {
+            if (inPrivate || string.IsNullOrEmpty(url)) return;
+            if (url.StartsWith("about:", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase)) return;
+            if (HIST.Count > 0 && HIST[0].Url == url) return;
+            HIST.Insert(0, new HistoryItem { Title = title ?? url, Url = url, Time = DateTime.Now.ToString("MM/dd HH:mm") });
+            if (HIST.Count > 500) HIST.RemoveRange(500, HIST.Count - 500);
+        }
+
+        void RefreshBar()
+        {
+            bar.Titles = tabs.Select(x => x.Title).ToList();
+            bar.Sleeping = tabs.Select(x => (x.Ctl == null || x.Suspended) && !x.Creating && x != cur).ToList();
+            bar.Pinned = tabs.Select(x => x.Pinned).ToList();
+            bar.Audio = tabs.Select(x => { try { return x.Web == null || !x.Web.IsDocumentPlayingAudio ? (x.Web != null && x.Web.IsMuted ? 2 : 0) : (x.Web.IsMuted ? 2 : 1); } catch { return 0; } }).ToList();
+            bar.Active = cur == null ? 0 : tabs.IndexOf(cur);
+            bar.Invalidate();
+            Text = (cur == null ? "" : cur.Title + " - ") + (inPrivate ? "MintLite (シークレット)" : "MintLite");
+        }
+
+        static string ToDisplayUrl(string url)
+        {
+            if (string.IsNullOrEmpty(url) || url == "about:blank") return "";
+            if (url.Equals("https://mint.local/newtab.html", StringComparison.OrdinalIgnoreCase)) return "";
+            if (url.Equals("https://mint.local/settings.html", StringComparison.OrdinalIgnoreCase)) return "mint://settings";
+            if (url.Equals("https://mint.local/history.html", StringComparison.OrdinalIgnoreCase)) return "mint://history";
+            if (url.Equals("https://mint.local/account.html", StringComparison.OrdinalIgnoreCase)) return "mint://account";
+            if (url.Equals("https://mint.local/tasks.html", StringComparison.OrdinalIgnoreCase)) return "mint://tasks";
+            if (url.Equals("https://mint.local/downloads.html", StringComparison.OrdinalIgnoreCase)) return "mint://downloads";
+            return url;
+        }
+
+        void UpdateAddr(bool force)
+        {
+            if (cur == null || (!force && addr.Focused)) return;
+            string disp = ToDisplayUrl(cur.Url);
+            addr.Text = disp;
+            if (cur.Url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(disp)) SetLock("search");
+            else if (cur.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) SetLock("lock");
+            else SetLock("info");
+            bool bk = BM.Any(b => b.Url == cur.Url);
+            star.Text = bk ? "★" : "☆"; star.Glyph = bk ? "\uE735" : "\uE734";
+            star.ForeColor = bk ? theme.Accent : theme.TextNormal;
+            UpdateNav();
+        }
+
+        void UpdateNav()
+        {
+            if (cur == null) return;
+            back.Enabled = cur.Web != null && cur.Web.CanGoBack;
+            fwd.Enabled = cur.Web != null && cur.Web.CanGoForward;
+        }
+
+        void UpdateShield()
+        {
+            shield.Badge = S.Block ? (cur == null ? 0 : cur.Blocked).ToString() : "OFF";
+            shield.ForeColor = S.Block ? theme.Accent : theme.TextSub;
+            LayoutBar(); shield.Invalidate();
+        }
+
+        void UpdateTransBtn()
+        {
+            bool on = cur != null && cur.Translated;
+            transBtn.Text = on ? "原文" : "翻訳";
+            transBtn.ForeColor = on ? theme.Accent : theme.TextNormal;
+            LayoutBar();
+        }
+
+        void UpdateAccountBtn()
+        {
+            var acc = AccountManager.GetByEmail(S.ActiveAccountEmail);
+            accBtn.ForeColor = acc != null ? theme.Accent : theme.TextNormal;
+        }
+
+        async Task TestWebhookAsync(CoreWebView2 web)
+        {
+            bool ok = await UpdateChecker.SendDiscordEmbedAsync(S.WebhookPlain, "MintLite Webhook テスト", "GitHub Releases 通知が正常に設定されました！", "https://github.com");
+            if (web != null)
+                web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "toast", text = ok ? "Discord にテスト送信しました" : "Webhook の送信に失敗しました" }));
+        }
+
+        void PickSuggest()
+        {
+            if (suggest.SelectedIndex >= 0 && suggest.SelectedIndex < suggestUrls.Count)
+            {
+                string u = suggestUrls[suggest.SelectedIndex];
+                suggest.Visible = false;
+                Go(u);
+            }
+        }
+
+        void FocusAddr() { addr.Focus(); addr.SelectAll(); }
+
+        string Resolve(string s)
+        {
+            s = (s ?? "").Trim();
+            if (s.Length == 0) return GetNewTabUrl();
+            if (s.Equals("mint://settings", StringComparison.OrdinalIgnoreCase)) return "https://mint.local/settings.html";
+            if (s.Equals("mint://newtab", StringComparison.OrdinalIgnoreCase)) return "https://mint.local/newtab.html";
+            if (s.Equals("mint://history", StringComparison.OrdinalIgnoreCase)) return "https://mint.local/history.html";
+            if (s.Equals("mint://passwords", StringComparison.OrdinalIgnoreCase)) return "https://mint.local/account.html";
+            if (s.Equals("mint://account", StringComparison.OrdinalIgnoreCase)) return "https://mint.local/account.html";
+            if (s.Equals("mint://tasks", StringComparison.OrdinalIgnoreCase)) return "https://mint.local/tasks.html";
+            if (s.Equals("mint://downloads", StringComparison.OrdinalIgnoreCase)) return "https://mint.local/downloads.html";
+            if (Regex.IsMatch(s, @"^[a-zA-Z][a-zA-Z0-9+.\-]*://") || s.StartsWith("about:") || s.StartsWith("edge:"))
+                return S.StripTracking ? TrackingCleaner.CleanUrl(s) : s;
+            if (s.IndexOf(' ') < 0 && (s.Contains(".") || s.StartsWith("localhost")))
+            {
+                bool local = s.StartsWith("localhost") || Regex.IsMatch(s, @"^(\d{1,3}\.){3}\d{1,3}(:\d+)?(/|$)");
+                string u = (local ? "http://" : "https://") + s;
+                return S.StripTracking ? TrackingCleaner.CleanUrl(u) : u;
+            }
+            string kw = ApplyKeyword(s);
+            return kw ?? S.BuildSearchUrl(s);
+        }
+
+        async void Go(string text)
+        {
+            if (cur == null) return;
+            string u = Resolve(text);
+            Uri chk;
+            if (!Uri.TryCreate(u, UriKind.Absolute, out chk)) u = S.BuildSearchUrl(text ?? "");
+            try
+            {
+                if (cur.Web != null) { cur.Url = u; cur.Web.Navigate(u); cur.Ctl.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); }
+                else { cur.Url = u; await EnsureAsync(cur); }
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "MintLite"); }
+            UpdateAddr(true);
+        }
+
+        void OpenOrFocusPage(string url, string title)
+        {
+            var ex = tabs.FirstOrDefault(x => string.Equals(x.Url, url, StringComparison.OrdinalIgnoreCase));
+            if (ex != null) { Fire(SelectTabAsync(ex)); return; }
+            var nt = AddTab(url, title, true);
+            Fire(SelectTabAsync(nt));
+        }
+
+        void ToggleBookmark()
+        {
+            if (cur == null || string.IsNullOrEmpty(cur.Url) || cur.Url.StartsWith("https://mint.local/")) return;
+            var ex = BM.FirstOrDefault(b => b.Url == cur.Url);
+            if (ex != null) BM.Remove(ex); else BM.Add(new Bookmark { Title = cur.Title, Url = cur.Url });
+            Store.Save("bookmarks.json", BM);
+            bmBar.Invalidate();
+            UpdateAddr(true);
+        }
+
+        bool HandleKey(Keys k)
+        {
+            bool ctrl = (ModifierKeys & Keys.Control) != 0, shift = (ModifierKeys & Keys.Shift) != 0, alt = (ModifierKeys & Keys.Alt) != 0;
+            if (ctrl && k == Keys.T)
+            {
+                if (shift && closed.Count > 0) { var t = AddTab(closed.Pop(), null, true); Fire(SelectTabAsync(t)); }
+                else NewBlank();
+                return true;
+            }
+            if (ctrl && (k == Keys.W || k == Keys.F4)) { if (cur != null) CloseTab(cur); return true; }
+            if ((ctrl && k == Keys.L) || k == Keys.F6 || (alt && k == Keys.D)) { FocusAddr(); return true; }
+            if (ctrl && k == Keys.B && shift) { S.ShowBookmarksBar = !S.ShowBookmarksBar; bmBar.Visible = S.ShowBookmarksBar; toolbar.Invalidate(); return true; }
+            if (ctrl && k == Keys.D) { ToggleBookmark(); return true; }
+            if (ctrl && k == Keys.H) { OpenOrFocusPage("https://mint.local/history.html", "履歴"); return true; }
+            if (ctrl && k == Keys.J) { OpenOrFocusPage("https://mint.local/downloads.html", "ダウンロード"); return true; }
+            if (ctrl && k == Keys.P) { if (cur != null && cur.Web != null) cur.Web.ShowPrintUI(); return true; }
+            if (ctrl && k == Keys.Oemcomma) { OpenOrFocusPage("https://mint.local/settings.html", "設定"); return true; }
+            if (ctrl && k == Keys.N) { Process.Start(Application.ExecutablePath, shift ? "--inprivate" : ""); return true; }
+            if (ctrl && k == Keys.Tab) { Cycle(shift ? -1 : 1); return true; }
+            if (ctrl && k >= Keys.D1 && k <= Keys.D9) { int n = k == Keys.D9 ? tabs.Count - 1 : k - Keys.D1; if (n >= 0 && n < tabs.Count) Fire(SelectTabAsync(tabs[n])); return true; }
+            if (ctrl && (k == Keys.Oemplus || k == Keys.Add)) { if (cur != null && cur.Ctl != null) { cur.Ctl.ZoomFactor = Math.Min(3.0, cur.Ctl.ZoomFactor + 0.1); ShowZoom(); } return true; }
+            if (ctrl && (k == Keys.OemMinus || k == Keys.Subtract)) { if (cur != null && cur.Ctl != null) { cur.Ctl.ZoomFactor = Math.Max(0.3, cur.Ctl.ZoomFactor - 0.1); ShowZoom(); } return true; }
+            if (ctrl && k == Keys.D0) { if (cur != null && cur.Ctl != null) { cur.Ctl.ZoomFactor = 1.0; ShowZoom(); } return true; }
+            if (k == Keys.F5 || (ctrl && k == Keys.R)) { if (cur != null && cur.Web != null) cur.Web.Reload(); return true; }
+            if (k == Keys.F11) { ToggleF11(); return true; }
+            if (k == Keys.Escape && f11Fs) { ToggleF11(); return true; }
+            if (ctrl && k == Keys.U) { ViewSource(); return true; }
+            if (ctrl && shift && k == Keys.A) { ShowTabSearch(); return true; }
+            if (shift && k == Keys.Escape) { OpenOrFocusPage("https://mint.local/tasks.html", "タスク管理"); return true; }
+            if (ctrl && shift && k == Keys.Delete) { if (cur != null && cur.Web != null) ClearBrowsingDataAsync(cur.Web); return true; }
+            if (k == Keys.F12) { if (cur != null && cur.Web != null) cur.Web.OpenDevToolsWindow(); return true; }
+            if (alt && k == Keys.Left) { if (cur != null && cur.Web != null && cur.Web.CanGoBack) cur.Web.GoBack(); return true; }
+            if (alt && k == Keys.Right) { if (cur != null && cur.Web != null && cur.Web.CanGoForward) cur.Web.GoForward(); return true; }
+            return false;
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (HandleKey(keyData & Keys.KeyCode)) return true;
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        async void ClearBrowsingDataAsync(CoreWebView2 web)
+        {
+            try
+            {
+                if (web != null && MessageBox.Show("履歴・Cookie・キャッシュを消します。ログイン中のサイトからはログアウトされます。よろしいですか？", "MintLite", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                {
+                    await web.Profile.ClearBrowsingDataAsync();
+                    HIST.Clear();
+                    Store.Save("history.json", HIST);
+                    MessageBox.Show("消去しました。", "MintLite");
+                }
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "MintLite"); }
+        }
+
+        static void OpenData(string name, string initial)
+        {
+            try
+            {
+                Directory.CreateDirectory(Store.Dir);
+                string p = Path.Combine(Store.Dir, name);
+                if (!File.Exists(p)) File.WriteAllText(p, initial);
+                Process.Start("notepad.exe", "\"" + p + "\"");
+            }
+            catch { }
+        }
+
+        void SaveAll()
+        {
+            powerTimer.Stop();
+            if (!inPrivate)
+            {
+                if (S.ClearOnExit)
+                {
+                    HIST.Clear();
+                    try
+                    {
+                        var activeWeb = tabs.FirstOrDefault(x => x.Web != null)?.Web;
+                        if (activeWeb != null) Fire(activeWeb.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.BrowsingHistory | CoreWebView2BrowsingDataKinds.DiskCache));
+                    }
+                    catch { }
+                }
+                S.Tabs = tabs.Where(t => !string.IsNullOrEmpty(t.Url) && !t.Url.StartsWith("about:"))
+                             .Select(t => new SessionTab { Url = t.Url, Title = t.Title, Pinned = t.Pinned }).ToList();
+                S.Active = Math.Max(0, S.Tabs.FindIndex(x => cur != null && x.Url == cur.Url));
+                Store.Save("settings.json", S);
+                Store.Save("bookmarks.json", BM);
+                Store.Save("history.json", HIST);
+            }
+        }
+    }
+}

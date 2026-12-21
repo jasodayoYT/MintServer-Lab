@@ -1,0 +1,276 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+
+namespace MintLite
+{
+    static class Gfx
+    {
+        public static GraphicsPath Round(Rectangle r, int rad)
+        {
+            int d = Math.Max(1, Math.Min(rad * 2, Math.Min(r.Width, r.Height)));
+            var p = new GraphicsPath();
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        /// <summary>上だけ丸いタブ形(下端がツールバーに滑らかにつながる)</summary>
+        public static GraphicsPath TopRound(Rectangle r, int rad)
+        {
+            int d = rad * 2;
+            var p = new GraphicsPath();
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddLine(r.Right, r.Bottom, r.X, r.Bottom);
+            p.CloseFigure();
+            return p;
+        }
+
+        public const TextFormatFlags Center = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        public const TextFormatFlags LeftEllipsis = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+
+        // ---- 手描きアイコン(フォント無しでも崩れない) ----
+        public static void Shield(Graphics g, Rectangle r, Color c)
+        {
+            int cx = r.X + r.Width / 2, top = r.Y + 2, h = r.Height - 4, w = Math.Min(r.Width - 2, (int)(h * 0.85));
+            var pts = new[] { new Point(cx, top), new Point(cx + w / 2, top + h / 5), new Point(cx + w / 2, top + h / 2), new Point(cx, top + h), new Point(cx - w / 2, top + h / 2), new Point(cx - w / 2, top + h / 5) };
+            using (var pen = new Pen(c, 1.6f) { LineJoin = LineJoin.Round }) g.DrawPolygon(pen, pts);
+        }
+
+        public static void Pip(Graphics g, Rectangle r, Color c)
+        {
+            var o = new Rectangle(r.X + r.Width / 2 - 8, r.Y + r.Height / 2 - 6, 16, 12);
+            using (var pen = new Pen(c, 1.5f)) g.DrawRectangle(pen, o);
+            using (var b = new SolidBrush(c)) g.FillRectangle(b, o.Right - 8, o.Bottom - 6, 6, 4);
+        }
+    }
+
+    /// <summary>Google風: ふだんは平ら、マウスを乗せると丸い背景。アイコンは Segoe Fluent/MDL2、無ければ文字。</summary>
+    class IconButton : Control
+    {
+        static readonly Color DisabledLight = Color.FromArgb(189, 193, 198);
+        static readonly Color DisabledDark = Color.FromArgb(110, 114, 120);
+        bool hover, down;
+        public string Glyph;                       // アイコンフォントの文字(例: "\uE72B")
+        public Action<Graphics, Rectangle, Color> Painter;
+        public string Badge = "";                  // Painter の右に出す短い文字(例: 広告ブロック数)
+        readonly float size;
+
+        public IconButton(string fallbackText, float size, string glyph = null)
+        {
+            Text = fallbackText; Glyph = glyph; this.size = size;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            TabStop = false; Cursor = Cursors.Hand;
+            Font = AppFonts.UI(size);
+            ForeColor = ThemePalette.Current.TextNormal;
+        }
+
+        public int PreferredWidth(int min)
+        {
+            if (Painter != null) return Math.Max(min, 30 + (Badge.Length > 0 ? TextRenderer.MeasureText(Badge, AppFonts.UI(8.5f), new Size(200, 30), Gfx.Center).Width + 6 : 0));
+            if (Glyph != null && AppFonts.HasIcons) return min;
+            return Math.Max(min, TextRenderer.MeasureText(Text, Font, new Size(300, 40), Gfx.Center).Width + 20);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            var th = ThemePalette.Current;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent != null ? Parent.BackColor : th.ToolbarBg);
+            if ((hover || down) && Enabled)
+            {
+                var r = new Rectangle(1, 1, Width - 3, Height - 3);
+                using (var p = Gfx.Round(r, r.Height / 2)) using (var b = new SolidBrush(down ? th.DownBg : th.HoverBg)) g.FillPath(b, p);
+            }
+            Color c = Enabled ? ForeColor : (th.IsDark ? DisabledDark : DisabledLight);
+            if (Painter != null)
+            {
+                var ir = Badge.Length > 0 ? new Rectangle(0, 0, 28, Height) : ClientRectangle;
+                Painter(g, ir, c);
+                if (Badge.Length > 0)
+                    TextRenderer.DrawText(g, Badge, AppFonts.UI(8.5f), new Rectangle(26, 0, Width - 28, Height), c, Gfx.Center);
+            }
+            else if (Glyph != null && AppFonts.HasIcons)
+                TextRenderer.DrawText(g, Glyph, AppFonts.Icon(size), ClientRectangle, c, Gfx.Center);
+            else
+                TextRenderer.DrawText(g, Text, Font, ClientRectangle, c, Gfx.Center);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+        protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
+        protected override void OnForeColorChanged(EventArgs e) { Invalidate(); base.OnForeColorChanged(e); }
+    }
+
+    /// <summary>角丸のアドレスバー(Omnibox)。入力中は白(ダークでは濃いグレー)+青い枠。</summary>
+    class Pill : Panel
+    {
+        Color idleBg = Color.FromArgb(241, 243, 244);
+        Color focusBg = Color.White;
+        Color focusBorder = Color.FromArgb(26, 115, 232);
+        bool active;
+
+        public Pill()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = idleBg;
+        }
+
+        public void ApplyTheme(ThemePalette t)
+        {
+            idleBg = t.PillBg; focusBg = t.PillFocusBg; focusBorder = t.Accent;
+            BackColor = active ? focusBg : idleBg;
+            Invalidate();
+        }
+
+        public bool Active
+        {
+            get { return active; }
+            set { active = value; BackColor = value ? focusBg : idleBg; Invalidate(); }
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e) { }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent != null ? Parent.BackColor : Color.White);
+            var r = new Rectangle(1, 1, Width - 3, Height - 3);
+            using (var p = Gfx.Round(r, r.Height / 2))
+            using (var b = new SolidBrush(BackColor))
+            {
+                g.FillPath(b, p);
+                if (active) using (var pen = new Pen(focusBorder, 2f)) g.DrawPath(pen, p);
+            }
+        }
+    }
+
+    /// <summary>ブックマークバー (Ctrl+Shift+B で表示/非表示)</summary>
+    class BookmarkBar : Control
+    {
+        public List<Bookmark> Items = new List<Bookmark>();
+        public event Action<string> Navigate;
+        readonly List<Rectangle> rects = new List<Rectangle>();
+        int hover = -1;
+
+        public BookmarkBar()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            Height = 34; Dock = DockStyle.Top; BackColor = Color.White;
+            Font = AppFonts.UI(8.5f);
+            Visible = false;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; var th = ThemePalette.Current;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(BackColor);
+            rects.Clear();
+            int x = 10;
+            for (int i = 0; i < Items.Count; i++)
+            {
+                string label = string.IsNullOrEmpty(Items[i].Title) ? Items[i].Url : Items[i].Title;
+                if (label.Length > 18) label = label.Substring(0, 18) + "…";
+                int w = Math.Min(170, TextRenderer.MeasureText(label, Font, new Size(400, 30), Gfx.Center).Width + 24);
+                if (x + w > Width - 12) break;
+                var r = new Rectangle(x, 4, w, Height - 9);
+                rects.Add(r);
+                if (i == hover) using (var p = Gfx.Round(r, r.Height / 2)) using (var b = new SolidBrush(th.HoverBg)) g.FillPath(b, p);
+                TextRenderer.DrawText(g, label, Font, r, th.TextNormal, Gfx.Center);
+                x += w + 4;
+            }
+            using (var pen = new Pen(th.SepLine)) g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int h = -1;
+            for (int i = 0; i < rects.Count; i++) if (rects[i].Contains(e.Location)) { h = i; break; }
+            if (h != hover) { hover = h; Cursor = h >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+        protected override void OnMouseLeave(EventArgs e) { hover = -1; Cursor = Cursors.Default; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+                for (int i = 0; i < rects.Count; i++)
+                    if (rects[i].Contains(e.Location) && i < Items.Count) { if (Navigate != null) Navigate(Items[i].Url); return; }
+            base.OnMouseDown(e);
+        }
+    }
+
+    /// <summary>角丸ハイライトのメニュー(ライト/ダーク対応・丸ゴシック)</summary>
+    class MintMenuRenderer : ToolStripProfessionalRenderer
+    {
+        readonly ThemePalette th;
+        public MintMenuRenderer(ThemePalette t) : base(new MintColors(t)) { th = t; RoundedEdges = false; }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+            var it = e.Item;
+            if (!it.Enabled || !(it.Selected || it.Pressed)) return;
+            var r = new Rectangle(4, 1, it.Width - 8, it.Height - 2);
+            using (var p = Gfx.Round(r, 8)) using (var b = new SolidBrush(th.HoverBg)) g.FillPath(b, p);
+        }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled ? th.TextActive : th.TextSub;
+            base.OnRenderItemText(e);
+        }
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            using (var pen = new Pen(th.SepLine)) e.Graphics.DrawLine(pen, 12, e.Item.Height / 2, e.Item.Width - 12, e.Item.Height / 2);
+        }
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = th.TextNormal; base.OnRenderArrow(e); }
+        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = e.ImageRectangle;
+            using (var pen = new Pen(th.Accent, 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                g.DrawLines(pen, new[] { new Point(r.X + 3, r.Y + r.Height / 2), new Point(r.X + r.Width / 2 - 1, r.Bottom - 4), new Point(r.Right - 3, r.Y + 4) });
+        }
+    }
+
+    class MintColors : ProfessionalColorTable
+    {
+        readonly ThemePalette th;
+        public MintColors(ThemePalette t) { th = t; UseSystemColors = false; }
+        public override Color ToolStripDropDownBackground { get { return th.MenuBg; } }
+        public override Color MenuBorder { get { return th.Border; } }
+        public override Color ImageMarginGradientBegin { get { return th.MenuBg; } }
+        public override Color ImageMarginGradientMiddle { get { return th.MenuBg; } }
+        public override Color ImageMarginGradientEnd { get { return th.MenuBg; } }
+        public override Color MenuItemBorder { get { return Color.Transparent; } }
+        public override Color MenuItemSelected { get { return Color.Transparent; } }
+    }
+
+    static class MenuStyle
+    {
+        public static ContextMenuStrip New(ThemePalette th)
+        {
+            var m = new ContextMenuStrip { Font = AppFonts.UI(9.5f), BackColor = th.MenuBg, ForeColor = th.TextActive, ShowImageMargin = false, ShowCheckMargin = true, Padding = new Padding(0, 6, 0, 6) };
+            m.Renderer = new MintMenuRenderer(th);
+            m.Opening += (s, e) => { foreach (ToolStripItem i in m.Items) Style(i, th); };
+            return m;
+        }
+        public static void Style(ToolStripItem i, ThemePalette th)
+        {
+            i.Font = AppFonts.UI(9.5f); i.ForeColor = th.TextActive; i.Padding = new Padding(8, 5, 8, 5);
+            var mi = i as ToolStripMenuItem;
+            if (mi != null) foreach (ToolStripItem c in mi.DropDownItems) Style(c, th);
+            if (mi != null && mi.DropDown != null) { mi.DropDown.BackColor = th.MenuBg; mi.DropDown.Renderer = new MintMenuRenderer(th); mi.DropDown.Font = AppFonts.UI(9.5f); }
+        }
+    }
+}

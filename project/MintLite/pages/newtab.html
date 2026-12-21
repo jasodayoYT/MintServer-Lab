@@ -1,0 +1,17 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com https://api.bigdatacloud.net">
+<title>新しいタブ</title><link rel="stylesheet" href="mint.css"><link rel="stylesheet" href="newtab.css"></head><body>
+<button id="custom" class="btn small ghost cust" title="新しいタブをカスタマイズ">カスタマイズ</button>
+<main class="wrap">
+  <div class="brand">Mint<span>Lite</span></div>
+  <div class="sbox"><input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="Google で検索、または URL を入力" autofocus><ul id="sug" hidden></ul></div>
+  <section id="quick" class="tiles"></section>
+  <section id="cards" class="cards">
+    <div id="cWeather" class="card w"></div>
+    <div id="cTodo" class="card w"></div>
+    <div id="cNotes" class="card w"></div>
+  </section>
+  <footer id="stats" class="muted small"></footer>
+</main>
+<div id="modal" class="modal" hidden><div class="card mbox" id="mbox"></div></div>
+<script src="mint.js"></script><script src="newtab.js"></script></body></html>
