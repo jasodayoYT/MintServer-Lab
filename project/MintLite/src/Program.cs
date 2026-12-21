@@ -127,7 +127,7 @@ namespace MintLite
                     Log.AppendLine("  tag=" + r.Tag + " version=" + r.Version + " asset=" + r.AssetName + " size=" + r.AssetSize);
                     Check("has zip asset", !string.IsNullOrEmpty(r.AssetUrl));
                     Check("has sha256 asset", !string.IsNullOrEmpty(r.ShaUrl));
-                    Check("older version sees update", UpdateChecker.IsNewer(r, prefix, "2.1.0"));
+                    Check("2.3.0 sees latest update", UpdateChecker.IsNewer(r, prefix, "2.3.0"));
                     Check("same version no update", !UpdateChecker.IsNewer(r, prefix, r.Version));
                     string dir = Environment.GetEnvironmentVariable("MINTLITE_SELFTEST_DIR");
                     if (args.Length > 2 && args[2] == "download")
