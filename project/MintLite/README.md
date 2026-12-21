@@ -1,0 +1,7 @@
+# MintLite 2.2.0
+
+Windows 用の軽量ブラウザ(WebView2 / .NET Framework 4.8)。Google風の見た目、ダークモード、新しいタブに天気・ミニタスク・メモ・クイックアクセス。
+詳しい使い方は USAGE.md、変更点は CHANGELOG.md を見てください。
+
+必要なもの: Windows 10/11 と WebView2 ランタイム(Windows 11 には標準で入っています)。
+データの場所: `%AppData%\MintLite\`
