@@ -81,7 +81,12 @@ namespace MintLite
             if (t == null || t.Ctl == null || t.Web == null) return;
             try
             {
-                if (t.Web.IsSuspended) t.Web.Resume();
+                // TrySuspendAsync の成功状態はタブ側でも管理する。
+                // WebView2.IsSuspended の値だけに依存すると、内部フラグとの不一致で
+                // Resume() が呼ばれず、切り替えたタブが停止したままになることがある。
+                bool shouldResume = t.Suspended;
+                try { shouldResume = shouldResume || t.Web.IsSuspended; } catch { }
+                if (shouldResume) t.Web.Resume();
                 t.Suspended = false;
                 t.Ctl.IsVisible = true;
             }
