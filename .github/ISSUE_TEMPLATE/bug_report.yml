@@ -1,0 +1,58 @@
+name: "不具合報告"
+description: "MintServer-Lab に掲載されているプロジェクトの不具合を報告します。"
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: "パスワード、API キー、Webhook URL、個人情報などの秘密情報を含めないでください。ログを共有する前に必ず確認してください。"
+  - type: input
+    id: target
+    attributes:
+      label: "対象プロジェクト"
+      description: "例：AntiXray、Minecollect"
+      placeholder: "プロジェクト名"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "期待する動作"
+      description: "本来どのように動作するべきか"
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: "実際の動作"
+      description: "起きたことや表示されたエラー"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: "再現手順"
+      description: "問題が起きるまでの操作を順番に記入してください"
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: "環境"
+      description: "Minecraft、Paper、Java、OS など、分かる範囲で記入してください"
+      placeholder: "バージョン、導入プラグイン、再現頻度など"
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: "ログ・スクリーンショット"
+      description: "秘密情報を削除してから貼り付けてください"
+      render: text
+    validations:
+      required: false
