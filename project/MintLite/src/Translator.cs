@@ -173,36 +173,77 @@ window.__mintTranslated=true;
             return first.Concat(second).ToArray();
         }
 
-        static async Task<string> PostTranslateAsync(string text, string lang, CancellationToken ct)
+        static string ParseTranslationResponse(string json)
         {
-            if (string.IsNullOrWhiteSpace(text)) return text;
+            try
+            {
+                var root = Store.J.DeserializeObject(json) as object[];
+                if (root == null || root.Length == 0) return null;
+                var segs = root[0] as object[];
+                if (segs == null) return null;
+                var sb = new StringBuilder();
+                foreach (var s in segs)
+                {
+                    var pair = s as object[];
+                    if (pair != null && pair.Length > 0 && pair[0] != null)
+                        sb.Append(pair[0].ToString());
+                }
+                return sb.Length == 0 ? null : sb.ToString();
+            }
+            catch { return null; }
+        }
+
+        static async Task<string> GetTranslationAsync(string endpoint, string client, string text, string lang, CancellationToken ct)
+        {
+            string url = endpoint + "?client=" + Uri.EscapeDataString(client)
+                + "&sl=auto&tl=" + Uri.EscapeDataString(lang)
+                + "&dt=t&q=" + Uri.EscapeDataString(text);
+
             for (int attempt = 0; attempt < 2; attempt++)
             {
                 ct.ThrowIfCancellationRequested();
                 try
                 {
-                    string url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&dt=t&tl=" + Uri.EscapeDataString(lang);
-                    using (var body = new FormUrlEncodedContent(new[] { new KeyValuePair<string, string>("q", text) }))
-                    using (var resp = await Http.PostAsync(url, body, ct))
+                    using (var resp = await Http.GetAsync(url, ct))
                     {
-                        if (!resp.IsSuccessStatusCode) { await Task.Delay(300, ct); continue; }
-                        string json = await resp.Content.ReadAsStringAsync();
-                        var root = Store.J.DeserializeObject(json) as object[];
-                        if (root == null || root.Length == 0) return null;
-                        var segs = root[0] as object[];
-                        if (segs == null) return null;
-                        var sb = new StringBuilder();
-                        foreach (var s in segs)
+                        // 403/429 は同じ要求を繰り返しても改善しにくいため、別の互換エンドポイントへ切り替える。
+                        if ((int)resp.StatusCode == 403 || (int)resp.StatusCode == 429) return null;
+                        if (!resp.IsSuccessStatusCode)
                         {
-                            var pair = s as object[];
-                            if (pair != null && pair.Length > 0 && pair[0] != null) sb.Append(pair[0].ToString());
+                            if ((int)resp.StatusCode >= 500) { await Task.Delay(500, ct); continue; }
+                            return null;
                         }
-                        return sb.ToString();
+
+                        string json = await resp.Content.ReadAsStringAsync();
+                        string translated = ParseTranslationResponse(json);
+                        if (!string.IsNullOrWhiteSpace(translated)) return translated;
+
+                        // HTTP 200 でも JSON 以外(制限ページ等)が返る場合がある。
+                        Log.Error("translate-invalid-response", new InvalidOperationException("Translation response was not valid JSON."));
+                        return null;
                     }
                 }
-                catch (Exception ex) when (!ct.IsCancellationRequested) { Log.Error("translate-request", ex); await Task.Delay(300, ct); }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    Log.Error("translate-request", ex);
+                    if (attempt == 0) await Task.Delay(500, ct);
+                }
             }
             return null;
+        }
+
+        static async Task<string> PostTranslateAsync(string text, string lang, CancellationToken ct)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return text;
+
+            // 2026年以降 client=gtx が 429 になる環境があるため、通常の GET + client=at を先に試す。
+            // 失敗時は Chrome 翻訳連携で使われる clients5 エンドポイントへ切り替える。
+            string translated = await GetTranslationAsync(
+                "https://translate.googleapis.com/translate_a/single", "at", text, lang, ct);
+            if (!string.IsNullOrWhiteSpace(translated)) return translated;
+
+            return await GetTranslationAsync(
+                "https://clients5.google.com/translate_a/t", "dict-chrome-ex", text, lang, ct);
         }
     }
 }
