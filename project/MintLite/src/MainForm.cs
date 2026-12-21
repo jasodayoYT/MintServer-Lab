@@ -1027,9 +1027,12 @@ namespace MintLite
             UpdateAddr(true);
         }
 
-        bool HandleKey(Keys k)
+        bool HandleKey(Keys k) { return HandleKey(k, ModifierKeys); }
+
+        bool HandleKey(Keys k, Keys modifiers)
         {
-            bool ctrl = (ModifierKeys & Keys.Control) != 0, shift = (ModifierKeys & Keys.Shift) != 0, alt = (ModifierKeys & Keys.Alt) != 0;
+            // ProcessCmdKey から渡されるキー情報を優先し、OS側の状態取得タイミングに依存しない。
+            bool ctrl = (modifiers & Keys.Control) != 0, shift = (modifiers & Keys.Shift) != 0, alt = (modifiers & Keys.Alt) != 0;
             if (ctrl && k == Keys.T)
             {
                 if (shift && closed.Count > 0) { var t = AddTab(closed.Pop(), null, true); Fire(SelectTabAsync(t)); }
@@ -1065,7 +1068,7 @@ namespace MintLite
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            if (HandleKey(keyData & Keys.KeyCode)) return true;
+            if (HandleKey(keyData & Keys.KeyCode, keyData & Keys.Modifiers)) return true;
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
