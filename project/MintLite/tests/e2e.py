@@ -14,6 +14,20 @@ DATA = os.path.join(os.environ["APPDATA"], "MintLite")
 WEBVIEW_DATA = os.path.normcase(os.path.join(DATA, "WebView2", "EBWebView")).lower().replace("/", "\\\\")
 hits = []  # (時刻, パス)
 user32 = ctypes.windll.user32
+# HWND is pointer-sized; ctypes defaults to a 32-bit int unless the return type is declared.
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+user32.SetForegroundWindow.restype = wintypes.BOOL
+user32.BringWindowToTop.argtypes = [wintypes.HWND]
+user32.BringWindowToTop.restype = wintypes.BOOL
+user32.SetActiveWindow.argtypes = [wintypes.HWND]
+user32.SetActiveWindow.restype = wintypes.HWND
+user32.SetFocus.argtypes = [wintypes.HWND]
+user32.SetFocus.restype = wintypes.HWND
+user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+user32.AttachThreadInput.restype = wintypes.BOOL
 
 PAGE = """<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>page %(n)s</title></head><body>
 <h1>テストページ %(n)s</h1>%(body)s
@@ -160,6 +174,10 @@ def windows_of(pid):
     return found
 
 
+def handle_value(hwnd):
+    return hwnd.value if hasattr(hwnd, "value") else int(hwnd or 0)
+
+
 def ctrl_key(hwnd, vk):
     """Activate the real app window before sending a shortcut; fail clearly if focus was denied."""
     user32.ShowWindow(hwnd, 9)  # SW_RESTORE
@@ -171,7 +189,7 @@ def ctrl_key(hwnd, vk):
     kernel32 = ctypes.windll.kernel32
     current_tid = kernel32.GetCurrentThreadId()
     foreground = user32.GetForegroundWindow()
-    foreground_tid = user32.GetWindowThreadProcessId(foreground, None) if foreground else 0
+    foreground_tid = user32.GetWindowThreadProcessId(foreground, None) if handle_value(foreground) else 0
     target_tid = user32.GetWindowThreadProcessId(hwnd, None)
     attached = []
     try:
@@ -188,11 +206,12 @@ def ctrl_key(hwnd, vk):
             user32.AttachThreadInput(current_tid, tid, False)
 
     deadline = time.time() + 3
-    while time.time() < deadline and user32.GetForegroundWindow() != hwnd:
+    while time.time() < deadline and handle_value(user32.GetForegroundWindow()) != handle_value(hwnd):
         user32.SetForegroundWindow(hwnd)
         time.sleep(0.05)
-    if user32.GetForegroundWindow() != hwnd:
-        raise RuntimeError("cannot activate MintLite window before Ctrl+%s (foreground hwnd=%s)" % (vk, user32.GetForegroundWindow()))
+    foreground = user32.GetForegroundWindow()
+    if handle_value(foreground) != handle_value(hwnd):
+        raise RuntimeError("cannot activate MintLite window before Ctrl+%s (foreground hwnd=%s)" % (vk, handle_value(foreground)))
 
     time.sleep(0.15)
     user32.keybd_event(0x11, 0, 0, 0)  # Ctrl down
