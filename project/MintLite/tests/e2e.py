@@ -11,6 +11,7 @@ import websocket
 HTTP, DEBUG = 8765, 9333
 BASE = "http://127.0.0.1:%d" % HTTP
 DATA = os.path.join(os.environ["APPDATA"], "MintLite")
+WEBVIEW_DATA = os.path.normcase(os.path.join(DATA, "WebView2", "EBWebView")).lower().replace("/", "\\\\")
 hits = []  # (時刻, パス)
 user32 = ctypes.windll.user32
 
@@ -81,11 +82,33 @@ def evaluate(url_end, expr, timeout=20):
 
 
 def tree(pid):
+    """MintLite 本体と同じ WebView2 ユーザーデータを使う全プロセスを集計する。"""
+    selected = {}
     try:
-        p = psutil.Process(pid)
-        return [p] + p.children(recursive=True)
+        root = psutil.Process(pid)
+        selected[root.pid] = root
+        for child in root.children(recursive=True):
+            selected[child.pid] = child
     except psutil.Error:
-        return []
+        pass
+
+    # WebView2 のブラウザプロセスは、起動方法によって MintLite.exe の
+    # 子プロセスにならないことがある。親子関係だけでなく専用プロファイルでも特定する。
+    for info in psutil.process_iter(["pid", "name", "cmdline"]):
+        try:
+            name = (info.info.get("name") or "").lower()
+            if name != "msedgewebview2.exe":
+                continue
+            cmd = " ".join(info.info.get("cmdline") or []).lower().replace("/", "\\\\")
+            if WEBVIEW_DATA not in cmd or "--webview-exe-name=mintlite.exe" not in cmd:
+                continue
+            browser = psutil.Process(info.info["pid"])
+            selected[browser.pid] = browser
+            for child in browser.children(recursive=True):
+                selected[child.pid] = child
+        except (psutil.Error, KeyError, TypeError):
+            continue
+    return list(selected.values())
 
 
 def memory(pid):
