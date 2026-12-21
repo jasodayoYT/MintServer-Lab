@@ -15,6 +15,9 @@ namespace MintLite
         static HashSet<string> allowDomains = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         static string[] urlPatterns = Array.Empty<string>();
         static string[] allowPatterns = Array.Empty<string>();
+        // ホストごとの判定結果(リストを読み直すと消す)。1=例外(許可) 2=ブロック対象ドメイン
+        static readonly Dictionary<string, byte> hostCache = new Dictionary<string, byte>(StringComparer.Ordinal);
+        const int HostCacheMax = 2000;
 
         const string BuiltinDomains = @"
 doubleclick.net googlesyndication.com googleadservices.com google-analytics.com googletagmanager.com googletagservices.com adservice.google.com
@@ -112,12 +115,13 @@ rakuten-marketing.com linkshare.com accesstrade.net a8.net valuecommerce.com afb
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { Log.Error("blocklist", ex); }
 
             blockDomains = bd;
             allowDomains = ad;
             urlPatterns = up.ToArray();
             allowPatterns = ap.ToArray();
+            hostCache.Clear();
         }
 
         public static void EnsureUserFile()
@@ -200,14 +204,22 @@ rakuten-marketing.com linkshare.com accesstrade.net a8.net valuecommerce.com afb
             if (host.Length == 0 || host == "mint.local") return false;
             if (IsSafeHost(host)) return false;
 
-            if (allowDomains.Count > 0 && MatchDomainSet(allowDomains, host)) return false;
+            byte verdict;
+            if (!hostCache.TryGetValue(host, out verdict))
+            {
+                if (allowDomains.Count > 0 && MatchDomainSet(allowDomains, host)) verdict |= 1;
+                if (MatchDomainSet(blockDomains, host)) verdict |= 2;
+                if (hostCache.Count >= HostCacheMax) hostCache.Clear();
+                hostCache[host] = verdict;
+            }
+            if ((verdict & 1) != 0) return false;
             for (int i = 0; i < allowPatterns.Length; i++)
                 if (url.IndexOf(allowPatterns[i], StringComparison.OrdinalIgnoreCase) >= 0) return false;
 
             bool sameOrigin = !string.IsNullOrEmpty(pageHost) &&
                 (host == pageHost || host.EndsWith("." + pageHost, StringComparison.Ordinal));
 
-            if (!sameOrigin && MatchDomainSet(blockDomains, host)) return true;
+            if (!sameOrigin && (verdict & 2) != 0) return true;
 
             for (int i = 0; i < urlPatterns.Length; i++)
             {

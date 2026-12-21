@@ -10,7 +10,7 @@ namespace MintLite
     public class Bookmark { public string Title; public string Url; }
     public class HistoryItem { public string Title; public string Url; public string Time; }
     public class SitePermission { public string Origin; public string Kind; public bool Allow; }
-    public class DownloadItem { public string FileName; public string Path; public string Url; public string State; public long Received; public long Total; public string Time; }
+    public class DownloadItem { public string FileName; public string Path; public string Url; public string State; public long Received; public long Total; public string Time; public int Id; }
     public class AccountRecord { public string Email; public string Name; public string Salt; public string Hash; public string Created; }
     public class VaultEntry { public string Site; public string Username; public string EncryptedPassword; public string Updated; }
 
@@ -235,7 +235,7 @@ namespace MintLite
                 File.WriteAllText(t, J.Serialize(o), Encoding.UTF8);
                 if (File.Exists(p)) File.Replace(t, p, null); else File.Move(t, p);
             }
-            catch { }
+            catch (Exception ex) { Log.Error("save " + name, ex); }
         }
     }
 }

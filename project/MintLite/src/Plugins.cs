@@ -53,31 +53,6 @@ namespace MintLite
                         if (string.IsNullOrEmpty(mf.id)) mf.id = Path.GetFileName(dir);
                         if (string.IsNullOrEmpty(mf.name)) mf.name = mf.id;
 
-                        var cssSb = new StringBuilder();
-                        if (mf.css != null)
-                        {
-                            foreach (var rel in mf.css)
-                            {
-                                string fp = Path.Combine(dir, rel.Replace('/', Path.DirectorySeparatorChar));
-                                if (File.Exists(fp)) cssSb.AppendLine(File.ReadAllText(fp, Encoding.UTF8));
-                            }
-                        }
-
-                        var jsSb = new StringBuilder();
-                        if (mf.js != null)
-                        {
-                            foreach (var rel in mf.js)
-                            {
-                                string fp = Path.Combine(dir, rel.Replace('/', Path.DirectorySeparatorChar));
-                                if (File.Exists(fp))
-                                {
-                                    jsSb.AppendLine("(function(){try{");
-                                    jsSb.AppendLine(File.ReadAllText(fp, Encoding.UTF8));
-                                    jsSb.AppendLine("}catch(e){console.warn('MintPlugin error:',e);}})();");
-                                }
-                            }
-                        }
-
                         var regs = new List<Regex>();
                         if (mf.matches != null)
                         {
@@ -86,25 +61,65 @@ namespace MintLite
                                 if (string.IsNullOrWhiteSpace(pat)) continue;
                                 if (pat == "<all_urls>" || pat == "*://*/*") { regs.Add(null); continue; }
                                 string rx = "^" + Regex.Escape(pat).Replace("\\*", ".*") + "$";
-                                regs.Add(new Regex(rx, RegexOptions.IgnoreCase | RegexOptions.Compiled));
+                                regs.Add(new Regex(rx, RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromMilliseconds(100)));
                             }
                         }
 
-                        next.Add(new LoadedPlugin
-                        {
-                            Manifest = mf,
-                            Dir = dir,
-                            CombinedCss = cssSb.ToString(),
-                            CombinedJs = jsSb.ToString(),
-                            MatchRegexes = regs.ToArray()
-                        });
+                        var lp = new LoadedPlugin { Manifest = mf, Dir = dir, MatchRegexes = regs.ToArray() };
+                        if (mf.enabled) LoadContent(lp); // 無効なプラグインは manifest だけを持つ
+                        next.Add(lp);
                     }
-                    catch { }
+                    catch (Exception ex) { Log.Error("plugin-manifest", ex); }
                 }
             }
-            catch { }
+            catch (Exception ex) { Log.Error("plugins", ex); }
             List.Clear();
             List.AddRange(next);
+        }
+
+        const long MaxFileBytes = 2 * 1024 * 1024, MaxTotalBytes = 6 * 1024 * 1024;
+
+        /// <summary>プラグインのフォルダの中にあるファイルだけを返す(../ や絶対パスは拒否)</summary>
+        public static string SafePath(string dir, string rel)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(rel)) return null;
+                rel = rel.Replace('/', Path.DirectorySeparatorChar);
+                if (Path.IsPathRooted(rel) || rel.IndexOf(':') >= 0) return null;
+                string root = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                string full = Path.GetFullPath(Path.Combine(root, rel));
+                return full.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? full : null;
+            }
+            catch (Exception) { return null; }
+        }
+
+        static string ReadFiles(string dir, string[] files, bool wrapJs, ref long total)
+        {
+            var sb = new StringBuilder();
+            foreach (var rel in files ?? Array.Empty<string>())
+            {
+                string fp = SafePath(dir, rel);
+                if (fp == null || !File.Exists(fp)) continue;
+                long size = new FileInfo(fp).Length;
+                if (size > MaxFileBytes || total + size > MaxTotalBytes) continue; // 大きすぎるファイルは読まない
+                total += size;
+                if (wrapJs) sb.AppendLine("(function(){try{");
+                sb.AppendLine(File.ReadAllText(fp, Encoding.UTF8));
+                if (wrapJs) sb.AppendLine("}catch(e){console.warn('MintPlugin error:',e);}})();");
+            }
+            return sb.ToString();
+        }
+
+        static void LoadContent(LoadedPlugin p)
+        {
+            try
+            {
+                long total = 0;
+                p.CombinedCss = ReadFiles(p.Dir, p.Manifest.css, false, ref total);
+                p.CombinedJs = ReadFiles(p.Dir, p.Manifest.js, true, ref total);
+            }
+            catch (Exception ex) { p.CombinedCss = p.CombinedJs = null; Log.Error("plugin-content", ex); }
         }
 
         public static bool Toggle(string id, bool enabled)
@@ -112,6 +127,7 @@ namespace MintLite
             var p = List.Find(x => x.Manifest.id == id);
             if (p == null) return false;
             p.Manifest.enabled = enabled;
+            if (enabled) LoadContent(p); else p.CombinedCss = p.CombinedJs = null;
             try
             {
                 string mfPath = Path.Combine(p.Dir, "manifest.json");
@@ -163,7 +179,8 @@ namespace MintLite
             for (int i = 0; i < p.MatchRegexes.Length; i++)
             {
                 var r = p.MatchRegexes[i];
-                if (r == null || r.IsMatch(url)) return true;
+                if (r == null) return true;
+                try { if (r.IsMatch(url)) return true; } catch (RegexMatchTimeoutException) { }
             }
             return false;
         }

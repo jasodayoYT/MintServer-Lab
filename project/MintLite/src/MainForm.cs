@@ -24,6 +24,10 @@ namespace MintLite
         public bool Busy, Creating, Closed, Suspended, Translated, Pinned, NoNav;
         public DateTime AudibleUntil = DateTime.MinValue;
         public DateTime Last = DateTime.Now;
+        public bool Suspending, Filtered, Translating;
+        public DateTime RetrySuspendAt = DateTime.MinValue;
+        public string CosmeticId;
+        public System.Threading.CancellationTokenSource TransCts;
     }
 
     partial class MainForm : Form
@@ -134,7 +138,6 @@ namespace MintLite
                 bar.IsMaximized = WindowState == FormWindowState.Maximized;
                 Padding = WindowState == FormWindowState.Maximized ? new Padding(7, 7, 7, 0) : Padding.Empty;
                 bar.Invalidate();
-                if (WindowState == FormWindowState.Minimized) TrimWorkingSets();
             };
             LayoutBar();
 
@@ -143,7 +146,7 @@ namespace MintLite
             reload.Click += (s, e) => { if (cur != null && cur.Web != null) { if (cur.Busy) cur.Web.Stop(); else cur.Web.Reload(); } };
             star.Click += (s, e) => ToggleBookmark();
             transBtn.Click += (s, e) => Fire(TranslateCurrentAsync());
-            shield.Click += (s, e) => { S.Block = !S.Block; UpdateShield(); };
+            shield.Click += (s, e) => { S.Block = !S.Block; ApplyBlockAll(); UpdateShield(); };
             pipBtn.Click += (s, e) => { if (cur != null && cur.Web != null) Fire(cur.Web.ExecuteScriptAsync(WebScripts.PipScript)); };
             dlBtn.Click += (s, e) => OpenOrFocusPage("https://mint.local/downloads.html", "ダウンロード");
             accBtn.Click += (s, e) => OpenOrFocusPage("https://mint.local/account.html", "アカウント");
@@ -187,10 +190,10 @@ namespace MintLite
             powerTimer.Start();
 
             Load += (s, e) => { InitMem(); Fire(InitAsync()); };
-            FormClosing += (s, e) => SaveAll();
+            FormClosing += (s, e) => { SaveAll(); closing = true; };
         }
 
-        static async void Fire(Task t) { try { await t; } catch { } }
+        static async void Fire(Task t) { try { await t; } catch (Exception ex) { Log.Error("task", ex); } }
 
         void ApplyTheme()
         {
@@ -306,23 +309,17 @@ namespace MintLite
             try
             {
                 int limit = Math.Max(1, Math.Min(8, S.RendererLimit));
+                // SmartScreen・部品更新(証明書失効リストなど)は止めない。ブラウザ全体の裏処理の抑制も無効にしない。
                 string args =
                     "--renderer-process-limit=" + limit +
                     " --disk-cache-size=" + (Math.Max(16, Math.Min(1024, S.CacheMb)) * 1048576L) +
                     " --media-cache-size=16777216" +
-                    " --disable-background-networking" +
-                    " --disable-component-update" +
                     " --disable-domain-reliability" +
-                    " --disable-breakpad" +
-                    " --disable-sync" +
-                    " --disable-extensions" +
-                    " --metrics-recording-only" +
                     " --no-pings" +
                     " --disable-speech-api" +
                     " --autoplay-policy=user-gesture-required" +
                     " --enable-features=UseEcoQoSForBackgroundProcess" +
-                    " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,msSmartScreenProtection,Translate" +
-                    (S.KeepMediaAlive ? ",IntensiveWakeUpThrottling,CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows" : "");
+                    " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate";
                 if (!S.HardwareAccel) args += " --disable-gpu";
 
                 var opts = new CoreWebView2EnvironmentOptions(args, S.TranslateLang);
@@ -387,23 +384,13 @@ namespace MintLite
         {
             if (t == null || t.Closed) return;
             foreach (var x in tabs) x.Host.Visible = (x == t);
-            if (cur != null && cur != t && cur.Ctl != null)
-            {
-                cur.Ctl.IsVisible = false;
-                if (!MediaRecent(cur)) { try { cur.Web.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low; } catch { } }
-            }
+            if (cur != null && cur != t && cur.Ctl != null) cur.Ctl.IsVisible = false;
             cur = t; t.Last = DateTime.Now;
             RefreshBar(); UpdateAddr(true); UpdateShield(); UpdateTransBtn();
             await EnsureAsync(t);
             if (cur == t && t.Ctl != null)
             {
-                if (t.Suspended)
-                {
-                    try { t.Web.Resume(); } catch { }
-                    t.Suspended = false;
-                }
-                t.Ctl.IsVisible = true;
-                try { t.Web.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal; } catch { }
+                if (WindowState != FormWindowState.Minimized) ShowTab(t);
                 if (!addr.Focused) { try { t.Ctl.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); } catch { } }
                 htmlFs = t.Web.ContainsFullScreenElement; UpdateFs();
             }
@@ -424,10 +411,10 @@ namespace MintLite
                 }
                 else c = await env.CreateCoreWebView2ControllerAsync(t.Host.Handle);
 
-                if (t.Closed) { c.Close(); return; }
+                if (t.Closed || closing) { c.Close(); return; }
                 t.Ctl = c; t.Web = c.CoreWebView2;
                 c.Bounds = t.Host.ClientRectangle;
-                c.IsVisible = (t == cur);
+                c.IsVisible = IsOnScreen(t);
 
                 var w = t.Web;
                 w.Settings.IsStatusBarEnabled = false;
@@ -438,8 +425,6 @@ namespace MintLite
                 try { c.DefaultBackgroundColor = theme.IsDark ? Color.FromArgb(32, 33, 36) : Color.White; } catch { }
                 w.SetVirtualHostNameToFolderMapping("mint.local", Store.PagesDir, CoreWebView2HostResourceAccessKind.Allow);
 
-                if (S.Block && S.CosmeticBlock)
-                    await w.AddScriptToExecuteOnDocumentCreatedAsync("if(location.hostname!=='mint.local'){" + Blocker.CosmeticScript + "}");
                 if (S.HoverPrefetch)
                     await w.AddScriptToExecuteOnDocumentCreatedAsync(WebScripts.HoverPrefetchScript);
                 if (!inPrivate && (S.SavePasswords || S.AutoFillPasswords))
@@ -447,12 +432,15 @@ namespace MintLite
                 if (S.MouseGestures)
                     await w.AddScriptToExecuteOnDocumentCreatedAsync(WebScripts.GestureScript);
 
+                if (t.Closed || t.Web != w) return;
+
                 w.SourceChanged += (s, e) =>
                 {
                     t.Url = w.Source;
                     t.HostName = Blocker.ExtractHost(t.Url);
                     t.Translated = false;
                     if (t == cur) { UpdateAddr(false); UpdateTransBtn(); }
+                    NotifyTasks();
                 };
 
                 w.DocumentTitleChanged += (s, e) =>
@@ -468,9 +456,9 @@ namespace MintLite
                         string cleaned = Blocker.IsAuthUrl(e.Uri) ? e.Uri : TrackingCleaner.CleanUrl(e.Uri);
                         if (cleaned != e.Uri && !e.IsRedirected) { e.Cancel = true; w.Navigate(cleaned); return; }
                     }
+                    CancelTranslation(t);
                     t.Busy = true; t.Blocked = 0; t.Translated = false;
                     t.HostName = Blocker.ExtractHost(e.Uri);
-                    DnsWarmup.Prefetch(t.HostName);
                     if (t == cur) { UpdateShield(); UpdateTransBtn(); reload.Text = "×"; reload.Glyph = "\uE711"; }
                 };
 
@@ -494,11 +482,8 @@ namespace MintLite
                         !t.Url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase))
                     {
                         string lang = await Translator.DetectPageLangAsync(w);
-                        if (!string.IsNullOrEmpty(lang) && !S.TranslateLang.StartsWith(lang, StringComparison.OrdinalIgnoreCase))
-                        {
-                            string st = await Translator.TranslatePageAsync(w, S.TranslateLang);
-                            if (st == "translated") { t.Translated = true; if (t == cur) UpdateTransBtn(); }
-                        }
+                        if (!t.Closed && t.Web == w && !string.IsNullOrEmpty(lang) && !S.TranslateLang.StartsWith(lang, StringComparison.OrdinalIgnoreCase))
+                            await TranslateTabAsync(t);
                     }
                 };
 
@@ -526,7 +511,8 @@ namespace MintLite
                 };
                 w.WindowCloseRequested += (s, e) => CloseTab(t);
                 w.ContainsFullScreenElementChanged += (s, e) => { if (t == cur) { htmlFs = w.ContainsFullScreenElement; UpdateFs(); } };
-                w.IsDocumentPlayingAudioChanged += (s, e) => { try { if (w.IsDocumentPlayingAudio) t.AudibleUntil = DateTime.Now.AddMinutes(3); } catch { } RefreshBar(); UpdateMusicMode(); };
+                // 鳴り始め・鳴り終わりのどちらでも猶予を延ばす(曲間やバッファ中に止めないため)
+                w.IsDocumentPlayingAudioChanged += (s, e) => { t.AudibleUntil = DateTime.Now.AddMinutes(3); RefreshBar(); UpdateMusicMode(); };
                 w.FrameNavigationStarting += (s, e) =>
                 {
                     if (S.Block && t.Url.IndexOf("mint.local", StringComparison.OrdinalIgnoreCase) < 0 && Blocker.IsBlocked(e.Uri, t.HostName)) { e.Cancel = true; t.Blocked++; totalBlocked++; }
@@ -545,11 +531,8 @@ namespace MintLite
                         if (t == cur && t.Blocked == 1) UpdateShield();
                     }
                 };
-                w.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Script);
-                w.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.XmlHttpRequest);
-                w.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Fetch);
-                w.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Ping);
-                w.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Other);
+                await ApplyBlockAsync(t);
+                if (t.Closed || t.Web != w) return;
 
                 c.AcceleratorKeyPressed += (s, e) =>
                 {
@@ -564,6 +547,46 @@ namespace MintLite
                 }
             }
             finally { t.Creating = false; }
+        }
+
+        // ---------------------------------------------------------- 広告ブロックの切り替え
+
+        static readonly CoreWebView2WebResourceContext[] BlockContexts =
+        {
+            CoreWebView2WebResourceContext.Script, CoreWebView2WebResourceContext.XmlHttpRequest,
+            CoreWebView2WebResourceContext.Fetch, CoreWebView2WebResourceContext.Ping, CoreWebView2WebResourceContext.Other
+        };
+
+        void ApplyBlockAll() { foreach (var t in tabs.ToList()) Fire(ApplyBlockAsync(t)); }
+
+        /// <summary>ONのときだけ通信の監視を登録する(OFFなら監視そのものを外す)</summary>
+        async Task ApplyBlockAsync(Tab t)
+        {
+            var w = t.Web;
+            if (w == null) return;
+            if (S.Block != t.Filtered)
+            {
+                foreach (var ctx in BlockContexts)
+                {
+                    if (S.Block) w.AddWebResourceRequestedFilter("*", ctx);
+                    else w.RemoveWebResourceRequestedFilter("*", ctx);
+                }
+                t.Filtered = S.Block;
+            }
+            bool cosmetic = S.Block && S.CosmeticBlock;
+            if (cosmetic && t.CosmeticId == null)
+            {
+                t.CosmeticId = ""; // 登録中
+                string id = await w.AddScriptToExecuteOnDocumentCreatedAsync("if(location.hostname!=='mint.local'){" + Blocker.CosmeticScript + "}");
+                if (t.Web != w) return;
+                t.CosmeticId = id;
+                if (!(S.Block && S.CosmeticBlock)) { w.RemoveScriptToExecuteOnDocumentCreated(id); t.CosmeticId = null; }
+            }
+            else if (!cosmetic && !string.IsNullOrEmpty(t.CosmeticId))
+            {
+                w.RemoveScriptToExecuteOnDocumentCreated(t.CosmeticId);
+                t.CosmeticId = null;
+            }
         }
 
         void HandlePermission(CoreWebView2PermissionRequestedEventArgs e)
@@ -596,6 +619,8 @@ namespace MintLite
             }
         }
 
+        int downloadSeq;
+
         void HandleDownload(CoreWebView2DownloadStartingEventArgs e)
         {
             PrepareDownload(e);
@@ -608,17 +633,20 @@ namespace MintLite
                 Url = op.Uri,
                 State = "ダウンロード中",
                 Total = (long)(op.TotalBytesToReceive ?? 0),
-                Time = DateTime.Now.ToString("HH:mm:ss")
+                Time = DateTime.Now.ToString("HH:mm:ss"),
+                Id = ++downloadSeq
             };
             DOWNLOADS.Insert(0, item);
+            NotifyDownloads();
             dlBtn.ForeColor = theme.Accent;
 
-            op.BytesReceivedChanged += (s, ev) => { item.Received = op.BytesReceived; item.Total = (long)(op.TotalBytesToReceive ?? 0); };
+            op.BytesReceivedChanged += (s, ev) => { item.Received = op.BytesReceived; item.Total = (long)(op.TotalBytesToReceive ?? 0); NotifyDownloads(); };
             op.StateChanged += (s, ev) =>
             {
                 item.State = op.State == CoreWebView2DownloadState.Completed ? "完了" :
                              op.State == CoreWebView2DownloadState.Interrupted ? "中断" : "ダウンロード中";
-                if (op.State == CoreWebView2DownloadState.Completed) dlBtn.ForeColor = theme.TextNormal;
+                if (op.State == CoreWebView2DownloadState.Completed) { item.Received = op.BytesReceived; dlBtn.ForeColor = theme.TextNormal; }
+                NotifyDownloads();
             };
         }
 
@@ -632,11 +660,6 @@ namespace MintLite
                 if (msg.ContainsKey("mintCred")) { OnCredCaptured(t, e.Source, msg["mintCred"]); return; }
                 if (msg.ContainsKey("mintCredReq")) { OnCredRequest(t, e.Source, null); return; }
                 if (msg.ContainsKey("mintCredPick")) { var pk = msg["mintCredPick"] as Dictionary<string, object>; if (pk != null && pk.ContainsKey("u")) OnCredRequest(t, e.Source, Convert.ToString(pk["u"])); return; }
-                if (msg.ContainsKey("mintDns"))
-                {
-                    DnsWarmup.Prefetch(Convert.ToString(msg["mintDns"]));
-                    return;
-                }
                 if (msg.ContainsKey("mintGesture") && S.MouseGestures)
                 {
                     string g = Convert.ToString(msg["mintGesture"]);
@@ -691,15 +714,15 @@ namespace MintLite
                 else if (cmd == "getDownloads") t.Web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "downloadsData", items = DOWNLOADS }));
                 else if (cmd == "openDownloadFolder") { string p = Convert.ToString(msg["path"]); if (File.Exists(p)) Process.Start("explorer.exe", "/select,\"" + p + "\""); }
                 else if (cmd == "getTasks") SendTasksToWeb(t.Web);
+                else if (cmd == "getTaskMem") { MeasureMemory(); Post(t.Web, new { cmd = "tasksMem", memMb = memWs, privateMb = memPrivate }); }
                 else if (cmd == "trimMemory") { TrimWorkingSets(); SendTasksToWeb(t.Web); }
                 else if (cmd == "sleepTab")
                 {
                     int idx = Convert.ToInt32(msg["index"]);
                     if (idx >= 0 && idx < tabs.Count && tabs[idx] != cur && tabs[idx].Ctl != null)
                     {
-                        try { tabs[idx].Ctl.Close(); } catch { }
-                        tabs[idx].Ctl = null; tabs[idx].Web = null; tabs[idx].Suspended = false;
-                        TrimWorkingSets(); RefreshBar(); SendTasksToWeb(t.Web);
+                        DisposeWebView(tabs[idx]);
+                        RefreshBar(); SendTasksToWeb(t.Web);
                     }
                 }
                 else if (cmd == "closeTabIdx")
@@ -752,7 +775,7 @@ namespace MintLite
                     t.Web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "searchLocalResults", items = hits }));
                 }
             }
-            catch { }
+            catch (Exception ex) { Log.Error("web-message", ex); }
         }
 
         void SendAccountToWeb(CoreWebView2 web, string error)
@@ -761,7 +784,7 @@ namespace MintLite
             web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "accountData", account = acc, vault = VaultListForWeb(), error = error ?? "", savePasswords = S.SavePasswords, autoFill = S.AutoFillPasswords, never = S.NeverSaveSites ?? "" }));
         }
 
-        void SendTasksToWeb(CoreWebView2 web)
+        void SendTasksToWeb(CoreWebView2 web, bool withMemory = true)
         {
             var list = tabs.Select((tb, i) => new
             {
@@ -771,7 +794,10 @@ namespace MintLite
                 active = tb == cur,
                 state = tb == cur ? "アクティブ" : (tb.Ctl == null ? "スリープ(0MB)" : (tb.Suspended ? "サスペンド(CPU 0%)" : "待機中"))
             }).ToList();
-            web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "tasksData", memMb = GetTotalMemoryMb(), tabs = list }));
+            Post(web, new { cmd = "tasksData", tabs = list });
+            if (!withMemory) return;
+            MeasureMemory();
+            Post(web, new { cmd = "tasksMem", memMb = memWs, privateMb = memPrivate });
         }
 
         void SendSettingsToWeb(CoreWebView2 web)
@@ -780,66 +806,6 @@ namespace MintLite
             var sd = Store.J.Deserialize<Dictionary<string, object>>(Store.J.Serialize(S));
             sd.Remove("DiscordWebhook"); sd.Remove("GitHubToken"); sd.Remove("Tabs");
             web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "settingsData", settings = sd, webhookSet = !string.IsNullOrEmpty(S.DiscordWebhook), tokenSet = !string.IsNullOrEmpty(S.GitHubToken), version = UpdateChecker.CurrentVersion, isDark = theme.IsDark, blockCount = Blocker.Count, memMb = GetTotalMemoryMb(), plugins = plist, permissions = PERMS, defaults = new { search = Settings.DefaultSearch, newTab = Settings.DefaultNewTab } }));
-        }
-
-        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
-        [DllImport("kernel32.dll", SetLastError = true)] static extern bool Process32First(IntPtr hSnapshot, ref PROCESSENTRY32 lppe);
-        [DllImport("kernel32.dll", SetLastError = true)] static extern bool Process32Next(IntPtr hSnapshot, ref PROCESSENTRY32 lppe);
-        [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr hObject);
-        [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
-
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
-        struct PROCESSENTRY32 { public uint dwSize, cntUsage, th32ProcessID; public IntPtr th32DefaultHeapID; public uint th32ModuleID, cntThreads, th32ParentProcessID; public int pcPriClassBase; public uint dwFlags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile; }
-
-        static List<int> GetMintProcessTreeIds()
-        {
-            int selfPid;
-            using (var cp = Process.GetCurrentProcess()) selfPid = cp.Id;
-            var children = new Dictionary<int, List<int>>();
-            IntPtr snap = CreateToolhelp32Snapshot(2, 0);
-            if (snap != IntPtr.Zero && snap != new IntPtr(-1))
-            {
-                try
-                {
-                    var pe = new PROCESSENTRY32 { dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32)) };
-                    if (Process32First(snap, ref pe))
-                    {
-                        do
-                        {
-                            int pid = (int)pe.th32ProcessID, ppid = (int)pe.th32ParentProcessID;
-                            List<int> list;
-                            if (!children.TryGetValue(ppid, out list)) { list = new List<int>(); children[ppid] = list; }
-                            list.Add(pid);
-                        } while (Process32Next(snap, ref pe));
-                    }
-                }
-                finally { CloseHandle(snap); }
-            }
-            var result = new List<int>();
-            var q = new Queue<int>();
-            q.Enqueue(selfPid);
-            while (q.Count > 0)
-            {
-                int id = q.Dequeue();
-                result.Add(id);
-                List<int> kids;
-                if (children.TryGetValue(id, out kids)) foreach (var k in kids) q.Enqueue(k);
-            }
-            return result;
-        }
-
-        static void TrimWorkingSets()
-        {
-            foreach (int pid in GetMintProcessTreeIds())
-                try { using (var p = Process.GetProcessById(pid)) SetProcessWorkingSetSize(p.Handle, new IntPtr(-1), new IntPtr(-1)); } catch { }
-        }
-
-        static int GetTotalMemoryMb()
-        {
-            long bytes = 0;
-            foreach (int pid in GetMintProcessTreeIds())
-                try { using (var p = Process.GetProcessById(pid)) bytes += p.WorkingSet64; } catch { }
-            return (int)(bytes / (1024 * 1024));
         }
 
         void CloseTab(Tab t)
@@ -851,7 +817,7 @@ namespace MintLite
             t.Closed = true;
             tabs.Remove(t);
             content.Controls.Remove(t.Host);
-            if (t.Ctl != null) { try { t.Ctl.Close(); } catch { } t.Ctl = null; t.Web = null; }
+            DisposeWebView(t);
             t.Host.Dispose();
             if (tabs.Count == 0) { cur = null; NewHome(); return; }
             if (t == cur) Fire(SelectTabAsync(tabs[Math.Min(i, tabs.Count - 1)]));
@@ -865,29 +831,36 @@ namespace MintLite
             Fire(SelectTabAsync(tabs[i]));
         }
 
-        async Task PowerTickAsync()
+        static void CancelTranslation(Tab t)
         {
-            if (cur != null) cur.Last = DateTime.Now;
-            var now = DateTime.Now;
-            bool changed = false;
-            foreach (var t in tabs.ToList())
+            var c = t.TransCts;
+            t.TransCts = null;
+            if (c != null) c.Cancel();
+        }
+
+        /// <summary>同じタブの翻訳は同時に1つだけ。ページ移動やタブを閉じると中止する。</summary>
+        async Task<string> TranslateTabAsync(Tab t)
+        {
+            var w = t.Web;
+            if (w == null || t.Translating) return "busy";
+            t.Translating = true;
+            var cts = new System.Threading.CancellationTokenSource();
+            t.TransCts = cts;
+            try
             {
-                if (t == cur || t.Ctl == null || t.Busy || t.Closed) continue;
-                var idleSec = (now - t.Last).TotalSeconds;
-                if (idleSec < S.SuspendSeconds) continue;
-                if (S.KeepMediaAlive && await MediaActiveAsync(t)) { try { t.Web.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal; } catch { } continue; }
-                if (S.Sleep && !t.Pinned && idleSec >= S.SleepMinutes * 60)
-                {
-                    try { t.Ctl.Close(); } catch { }
-                    t.Ctl = null; t.Web = null; t.Suspended = false;
-                    changed = true; continue;
-                }
-                if (!t.Suspended)
-                {
-                    try { if (await t.Web.TrySuspendAsync()) { t.Suspended = true; changed = true; } } catch { }
-                }
+                string st = await Translator.TranslatePageAsync(w, S.TranslateLang, cts.Token);
+                if (cts.IsCancellationRequested || t.Web != w) return "cancelled";
+                if (st == "translated") t.Translated = true;
+                else if (st == "reverted") t.Translated = false;
+                if (t == cur) UpdateTransBtn();
+                return st;
             }
-            if (changed) { TrimWorkingSets(); RefreshBar(); }
+            finally
+            {
+                t.Translating = false;
+                if (t.TransCts == cts) t.TransCts = null;
+                cts.Dispose();
+            }
         }
 
         async Task TranslateCurrentAsync()
@@ -896,10 +869,9 @@ namespace MintLite
             transBtn.Enabled = false;
             try
             {
-                string st = await Translator.TranslatePageAsync(cur.Web, S.TranslateLang);
-                if (st == "translated") cur.Translated = true;
-                else if (st == "reverted") cur.Translated = false;
-                else MessageBox.Show(this, st == "empty" ? "翻訳できるテキストが見つかりませんでした。" : "翻訳に失敗しました。ネットワークを確認してもう一度試してください。", "MintLite");
+                string st = await TranslateTabAsync(cur);
+                if (st == "empty" || st == "failed")
+                    MessageBox.Show(this, st == "empty" ? "翻訳できるテキストが見つかりませんでした。" : "翻訳に失敗しました。ネットワークを確認してもう一度試してください。", "MintLite");
                 UpdateTransBtn();
             }
             finally { transBtn.Enabled = true; }
@@ -922,6 +894,7 @@ namespace MintLite
             bar.Audio = tabs.Select(x => { try { return x.Web == null || !x.Web.IsDocumentPlayingAudio ? (x.Web != null && x.Web.IsMuted ? 2 : 0) : (x.Web.IsMuted ? 2 : 1); } catch { return 0; } }).ToList();
             bar.Active = cur == null ? 0 : tabs.IndexOf(cur);
             bar.Invalidate();
+            NotifyTasks();
             Text = (cur == null ? "" : cur.Title + " - ") + (inPrivate ? "MintLite (シークレット)" : "MintLite");
         }
 
@@ -1054,9 +1027,12 @@ namespace MintLite
             UpdateAddr(true);
         }
 
-        bool HandleKey(Keys k)
+        bool HandleKey(Keys k) { return HandleKey(k, ModifierKeys); }
+
+        bool HandleKey(Keys k, Keys modifiers)
         {
-            bool ctrl = (ModifierKeys & Keys.Control) != 0, shift = (ModifierKeys & Keys.Shift) != 0, alt = (ModifierKeys & Keys.Alt) != 0;
+            // ProcessCmdKey から渡されるキー情報を優先し、OS側の状態取得タイミングに依存しない。
+            bool ctrl = (modifiers & Keys.Control) != 0, shift = (modifiers & Keys.Shift) != 0, alt = (modifiers & Keys.Alt) != 0;
             if (ctrl && k == Keys.T)
             {
                 if (shift && closed.Count > 0) { var t = AddTab(closed.Pop(), null, true); Fire(SelectTabAsync(t)); }
@@ -1092,7 +1068,7 @@ namespace MintLite
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            if (HandleKey(keyData & Keys.KeyCode)) return true;
+            if (HandleKey(keyData & Keys.KeyCode, keyData & Keys.Modifiers)) return true;
             return base.ProcessCmdKey(ref msg, keyData);
         }
 

@@ -75,7 +75,28 @@ jobs:
           "$h  MintLite-$env:VER.zip" | Out-File -Encoding ascii "MintLite-$env:VER.zip.sha256"
           Get-Content "MintLite-$env:VER.zip.sha256"
 
+      - name: Test and benchmark on Windows (2.3.0 release vs this build)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONUTF8: '1'
+        run: |
+          pip install --quiet psutil websocket-client
+          gh release download mintlite-v2.3.0 --pattern 'MintLite-2.3.0.zip' --dir "$env:RUNNER_TEMP/old"
+          Expand-Archive "$env:RUNNER_TEMP/old/MintLite-2.3.0.zip" "$env:RUNNER_TEMP/old/x"
+          python tests/e2e.py "2.3.0=$env:RUNNER_TEMP/old/x/MintLite/MintLite.exe" "$env:VER=out/MintLite.exe"
+
+      - name: Upload build and results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mintlite-build
+          path: |
+            project/MintLite/dist
+            project/MintLite/perf.csv
+
       - name: Release (zip + sha256)
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,6 +107,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'release create failed' }
 
       - name: Self-test (GitHub release check, download, SHA-256, extract)
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           MINTLITE_GH_TOKEN: ${{ github.token }}
