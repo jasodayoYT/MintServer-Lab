@@ -107,6 +107,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'release create failed' }
 
       - name: Self-test (GitHub release check, download, SHA-256, extract)
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           MINTLITE_GH_TOKEN: ${{ github.token }}
