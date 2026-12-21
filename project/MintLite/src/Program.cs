@@ -90,6 +90,17 @@ namespace MintLite
                 Check("parse tag", UpdateChecker.TryParseVersion("mintlite-v2.1.0", "mintlite-v", out v) && v == new Version(2, 1, 0));
                 Check("ignore other tag", !UpdateChecker.TryParseVersion("2026xmas-v2.1.0", "mintlite-v", out v));
                 Check("sha parse", Updater.ParseSha("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  MintLite-2.1.0.zip", "MintLite-2.1.0.zip") != null);
+                string dir = Path.Combine(Path.GetTempPath(), "mintplugin");
+                Check("plugin path inside", Plugins.SafePath(dir, "a/b.js") != null);
+                Check("plugin path ../ rejected", Plugins.SafePath(dir, "../x.js") == null && Plugins.SafePath(dir, "a/../../x.js") == null);
+                Check("plugin path absolute rejected", Plugins.SafePath(dir, "C:/x.js") == null && Plugins.SafePath(dir, "/x.js") == null);
+                Blocker.Load();
+                for (int i = 0; i < 2; i++) // 2回目はキャッシュからの判定
+                {
+                    Check("block ad domain " + i, Blocker.IsBlocked("https://ad.doubleclick.net/x", "example.com"));
+                    Check("allow normal " + i, !Blocker.IsBlocked("https://example.org/app.js", "example.com"));
+                    Check("allow login " + i, !Blocker.IsBlocked("https://accounts.google.com/signin", "example.com"));
+                }
             }
             else if (mode == "--selftest-translate")
             {

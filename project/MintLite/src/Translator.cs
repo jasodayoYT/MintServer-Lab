@@ -50,7 +50,7 @@ if(window.__mintTranslated){
   return 'reverted';
 }
 var skip={SCRIPT:1,STYLE:1,NOSCRIPT:1,CODE:1,PRE:1,TEXTAREA:1,SELECT:1,SVG:1,IFRAME:1};
-var vh=window.innerHeight||800,vis=[],rest=[];
+var vh=window.innerHeight||800,vis=[],rest=[],seenEl=new Map();
 var re=/^[\d\s\p{P}\p{S}]+$/u;
 var w=document.createTreeWalker(document.body||document.documentElement,NodeFilter.SHOW_TEXT,null,false),n,seen=0;
 while((n=w.nextNode())&&seen<6000){
@@ -60,8 +60,9 @@ while((n=w.nextNode())&&seen<6000){
   var v=n.nodeValue;
   if(!v||v.trim().length<2||re.test(v))continue;
   var it={n:n,k:null,o:v,t:v.length>500?v.slice(0,500):v};
-  var r=p.getBoundingClientRect?p.getBoundingClientRect():null;
-  if(r&&r.width>0&&r.bottom>-200&&r.top<vh*2.5)vis.push(it);else rest.push(it);
+  var on=seenEl.get(p);
+  if(on===undefined){var r=p.getBoundingClientRect?p.getBoundingClientRect():null;on=!!(r&&r.width>0&&r.bottom>-200&&r.top<vh*2.5);seenEl.set(p,on);}
+  if(on)vis.push(it);else rest.push(it);
 }
 var els=document.querySelectorAll('[placeholder],[title],img[alt]');
 for(var j=0;j<els.length&&j<150;j++){
@@ -73,11 +74,13 @@ for(var j=0;j<els.length&&j<150;j++){
 }
 var all=vis.concat(rest).slice(0,2500);
 window.__mintOrig=all;
-return JSON.stringify(all.map(function(x){return x.t;}));
+window.__mintTrId=(window.__mintTrId||0)+1;
+return JSON.stringify({id:window.__mintTrId,t:all.map(function(x){return x.t;})});
 })()";
 
-        const string ApplyJs = @"(function(arr,off){
-var L=window.__mintOrig||[];
+        const string ApplyJs = @"(function(arr,off,id){
+var L=window.__mintOrig;
+if(!L||window.__mintTrId!==id)return;
 for(var i=0;i<arr.length&&off+i<L.length;i++){
   var t=arr[i];if(!t)continue;var it=L[off+i];
   try{
@@ -91,8 +94,10 @@ for(var i=0;i<arr.length&&off+i<L.length;i++){
 window.__mintTranslated=true;
 })(";
 
-        /// <summary>戻り値: ""translated"" / ""reverted"" / ""failed"" / ""empty""</summary>
-        public static async Task<string> TranslatePageAsync(CoreWebView2 web, string targetLang)
+        class Collected { public int id; public string[] t; }
+
+        /// <summary>戻り値: "translated" / "reverted" / "failed" / "empty" / "cancelled"</summary>
+        public static async Task<string> TranslatePageAsync(CoreWebView2 web, string targetLang, CancellationToken ct = default(CancellationToken))
         {
             if (web == null) return "failed";
             try
@@ -101,25 +106,27 @@ window.__mintTranslated=true;
                 string decoded = Store.J.Deserialize<string>(prep);
                 if (decoded == "reverted") return "reverted";
                 if (string.IsNullOrEmpty(decoded)) return "empty";
-                var texts = Store.J.Deserialize<string[]>(decoded);
-                if (texts == null || texts.Length == 0) return "empty";
+                var data = Store.J.Deserialize<Collected>(decoded);
+                if (data == null || data.t == null || data.t.Length == 0) return "empty";
 
                 int okCount = 0;
                 // 画面内の文から順に、できた分ずつ画面のDOMへ差し替える
-                await TranslateTextsAsync(texts, targetLang, async (off, part) =>
+                await TranslateTextsAsync(data.t, targetLang, async (off, part) =>
                 {
                     int n = part.Count(x => !string.IsNullOrEmpty(x));
-                    if (n == 0) return;
+                    if (n == 0 || ct.IsCancellationRequested) return;
                     okCount += n;
-                    await web.ExecuteScriptAsync(ApplyJs + Store.J.Serialize(part) + "," + off + ")");
-                });
+                    await web.ExecuteScriptAsync(ApplyJs + Store.J.Serialize(part) + "," + off + "," + data.id + ")");
+                }, ct);
+                if (ct.IsCancellationRequested) return "cancelled";
                 return okCount == 0 ? "failed" : "translated";
             }
-            catch { return "failed"; }
+            catch (OperationCanceledException) { return "cancelled"; }
+            catch (Exception ex) { Log.Error("translate", ex); return "failed"; }
         }
 
         /// <summary>複数の文をまとめて翻訳する(自己テストからも使う)。失敗した要素は null。</summary>
-        public static async Task<string[]> TranslateTextsAsync(string[] texts, string lang, Func<int, string[], Task> onBatch = null)
+        public static async Task<string[]> TranslateTextsAsync(string[] texts, string lang, Func<int, string[], Task> onBatch = null, CancellationToken ct = default(CancellationToken))
         {
             var result = new string[texts.Length];
             var batches = new List<int[]>();
@@ -132,13 +139,16 @@ window.__mintTranslated=true;
                 start = end;
             }
             var gate = new SemaphoreSlim(3);
+            int failures = 0; // 通信できないときは残りを送らない
             var tasks = batches.Select(async b =>
             {
-                await gate.WaitAsync();
+                await gate.WaitAsync(ct);
                 try
                 {
+                    if (failures >= 3) return;
                     var part = texts.Skip(b[0]).Take(b[1] - b[0]).ToArray();
-                    var r = await TranslateBatchAsync(part, lang);
+                    var r = await TranslateBatchAsync(part, lang, ct);
+                    failures = r.All(x => x == null) ? failures + 1 : 0;
                     for (int i = 0; i < r.Length; i++) result[b[0] + i] = r[i];
                     if (onBatch != null) await onBatch(b[0], r);
                 }
@@ -148,53 +158,49 @@ window.__mintTranslated=true;
             return result;
         }
 
-        static async Task<string[]> TranslateBatchAsync(string[] texts, string lang)
+        static async Task<string[]> TranslateBatchAsync(string[] texts, string lang, CancellationToken ct)
         {
             var clean = texts.Select(t => Regex.Replace(t ?? "", @"\s*[\r\n]+\s*", " ").Trim()).ToArray();
-            string joined = string.Join("\n", clean);
-            string res = await PostTranslateAsync(joined, lang);
-            if (res != null)
-            {
-                var parts = res.Split('\n');
-                if (parts.Length == clean.Length) return parts.Select(p => p.Trim()).ToArray();
-            }
-            // 個数が合わない/失敗 → 1件ずつ
-            var one = new string[clean.Length];
-            var gate = new SemaphoreSlim(4);
-            await Task.WhenAll(clean.Select(async (t, i) =>
-            {
-                await gate.WaitAsync();
-                try { one[i] = await PostTranslateAsync(t, lang); }
-                finally { gate.Release(); }
-            }));
-            return one;
+            string res = await PostTranslateAsync(string.Join("\n", clean), lang, ct);
+            if (res == null) return new string[clean.Length]; // 通信失敗は1件ずつ送り直さない
+            var parts = res.Split('\n');
+            if (parts.Length == clean.Length) return parts.Select(p => p.Trim()).ToArray();
+            if (clean.Length == 1) return new[] { res.Replace('\n', ' ').Trim() };
+            // 個数が合わないときは半分ずつに分けて送り直す
+            int half = clean.Length / 2;
+            var first = await TranslateBatchAsync(clean.Take(half).ToArray(), lang, ct);
+            var second = await TranslateBatchAsync(clean.Skip(half).ToArray(), lang, ct);
+            return first.Concat(second).ToArray();
         }
 
-        static async Task<string> PostTranslateAsync(string text, string lang)
+        static async Task<string> PostTranslateAsync(string text, string lang, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(text)) return text;
             for (int attempt = 0; attempt < 2; attempt++)
             {
+                ct.ThrowIfCancellationRequested();
                 try
                 {
                     string url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&dt=t&tl=" + Uri.EscapeDataString(lang);
-                    var body = new FormUrlEncodedContent(new[] { new KeyValuePair<string, string>("q", text) });
-                    var resp = await Http.PostAsync(url, body);
-                    if (!resp.IsSuccessStatusCode) { await Task.Delay(300); continue; }
-                    string json = await resp.Content.ReadAsStringAsync();
-                    var root = Store.J.DeserializeObject(json) as object[];
-                    if (root == null || root.Length == 0) return null;
-                    var segs = root[0] as object[];
-                    if (segs == null) return null;
-                    var sb = new StringBuilder();
-                    foreach (var s in segs)
+                    using (var body = new FormUrlEncodedContent(new[] { new KeyValuePair<string, string>("q", text) }))
+                    using (var resp = await Http.PostAsync(url, body, ct))
                     {
-                        var pair = s as object[];
-                        if (pair != null && pair.Length > 0 && pair[0] != null) sb.Append(pair[0].ToString());
+                        if (!resp.IsSuccessStatusCode) { await Task.Delay(300, ct); continue; }
+                        string json = await resp.Content.ReadAsStringAsync();
+                        var root = Store.J.DeserializeObject(json) as object[];
+                        if (root == null || root.Length == 0) return null;
+                        var segs = root[0] as object[];
+                        if (segs == null) return null;
+                        var sb = new StringBuilder();
+                        foreach (var s in segs)
+                        {
+                            var pair = s as object[];
+                            if (pair != null && pair.Length > 0 && pair[0] != null) sb.Append(pair[0].ToString());
+                        }
+                        return sb.ToString();
                     }
-                    return sb.ToString();
                 }
-                catch { await Task.Delay(300); }
+                catch (Exception ex) when (!ct.IsCancellationRequested) { Log.Error("translate-request", ex); await Task.Delay(300, ct); }
             }
             return null;
         }

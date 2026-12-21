@@ -11,13 +11,15 @@
 ## 更新手順(これだけでリリースされる)
 1. `main` から作業ブランチを作る(例 `mintlite-2.4.0`)。
 2. コードを直し、`MintLite.csproj` の `<Version>` を上げ、`CHANGELOG.md` の先頭に追記する。
-3. push する。GitHub Actions(`.github/workflows/mintlite.yml`)が Windows でビルド → 自己テスト → リリース `mintlite-vX.Y.Z`(zip と `.sha256`)を作成する。
-4. Actions が成功したことを確認してから `main` にマージする(`main` への push でも同じ流れでビルド・リリースされる)。
+3. push する。GitHub Actions(`.github/workflows/mintlite.yml`)が Windows でビルド → 自己テスト → 実機操作テストと性能比較(`tests/e2e.py`)。
+4. 成功を確認してから `main` にマージする。リリース `mintlite-vX.Y.Z`(zip と `.sha256`)は `main` でだけ作成される(既にある版は上書きしない)。
 - ローカルにWindows環境がなくてもCIだけでビルドできる。コンパイルエラーは Actions のログで確認する。
 
 ## 守ること
 - 更新の確認先は `Settings.UpdateRepo`(`jasodayoYT/MintServer-Lab`)とタグ `mintlite-v` に**固定**。設定画面から変更できるようにしない。
 - Discord Webhook・GitHubトークン・パスワードは暗号化(DPAPI)して保存し、画面・ログ・リポジトリに出さない。Webhookの値をコードやドキュメントに書かない(CIでは Secret `DISCORD_WEBHOOK_URL`)。
+- タブの停止は `TrySuspendAsync`/`Resume` だけを使う(`MemoryUsageTargetLevel` と併用しない)。ワーキングセットの解放は手動ボタンのみ。
+- SmartScreen や部品更新を止める起動引数は追加しない。
 - 検索の初期値はGoogle(`Settings.DefaultSearch`)。独自検索は削除済み。
 - 実機(Windows)で確認できていないことは「未確認」と書く。READMEには「作成にはAIを使用しています」の一文を残す。
 

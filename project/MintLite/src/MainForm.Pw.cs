@@ -111,6 +111,8 @@ W.addEventListener('message',function(ev){var d=ev.data;if(d&&d.mintFill)fill(d.
             return (S.NeverSaveSites ?? "").Split(new[] { ',', ';', '\n', ' ' }, StringSplitOptions.RemoveEmptyEntries).Any(x => x.Trim().ToLowerInvariant() == site);
         }
 
+        Timer clipTimer;
+        string clipText;
         string lastCredKey = ""; DateTime lastCredAt = DateTime.MinValue; bool pwPromptOpen;
 
         void OnCredCaptured(Tab t, string source, object o)
@@ -184,9 +186,13 @@ W.addEventListener('message',function(ev){var d=ev.data;if(d&&d.mintFill)fill(d.
             if (mode == "copy")
             {
                 try { Clipboard.SetText(pw); } catch { }
-                var tm = new Timer { Interval = 60000 };
-                tm.Tick += (s, e) => { tm.Stop(); tm.Dispose(); try { if (Clipboard.ContainsText() && Clipboard.GetText() == pw) Clipboard.Clear(); } catch { } };
-                tm.Start();
+                if (clipTimer == null)
+                {
+                    clipTimer = new Timer { Interval = 60000 };
+                    clipTimer.Tick += (s, e) => { clipTimer.Stop(); try { if (Clipboard.ContainsText() && Clipboard.GetText() == clipText) Clipboard.Clear(); } catch { } clipText = null; };
+                }
+                clipText = pw;
+                clipTimer.Stop(); clipTimer.Start();
                 ToastTo(web, "コピーしました(60秒後にクリップボードを消去します)");
             }
             else web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "passwordRevealed", index = idx, password = pw }));

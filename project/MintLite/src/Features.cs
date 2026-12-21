@@ -46,22 +46,6 @@ namespace MintLite
         }
     }
 
-    static class DnsWarmup
-    {
-        static readonly HashSet<string> Cache = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        public static void Prefetch(string host)
-        {
-            if (string.IsNullOrEmpty(host) || host == "mint.local" || host == "localhost") return;
-            lock (Cache)
-            {
-                if (Cache.Contains(host)) return;
-                if (Cache.Count > 300) Cache.Clear();
-                Cache.Add(host);
-            }
-            Task.Run(async () => { try { await Dns.GetHostAddressesAsync(host); } catch { } });
-        }
-    }
-
     /// <summary>Google風の配色: 白・薄いグレー・Googleブルー(ライト) / Googleダーク</summary>
     class ThemePalette
     {
@@ -527,7 +511,6 @@ document.addEventListener('mouseover',function(e){
     try{
       var u=new URL(h);
       var l1=document.createElement('link');l1.rel='preconnect';l1.href=u.origin;document.head.appendChild(l1);
-      if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage({mintDns:u.hostname});
     }catch(x){}
   },180);
 },{passive:true});

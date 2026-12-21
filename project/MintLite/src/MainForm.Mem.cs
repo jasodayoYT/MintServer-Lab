@@ -24,22 +24,33 @@ namespace MintLite
             return unchecked((uint)Environment.TickCount - li.dwTime) / 1000.0;
         }
 
-        Timer memTimer;
-        bool musicOn;
-        DateTime lastTrim = DateTime.MinValue;
+        Timer memTimer, notifyTimer, dlTimer;
+        bool musicOn, closing, powerBusy, freezeBusy;
+        FormWindowState lastWindowState;
+        DateTime lastPressure = DateTime.MinValue;
 
         bool WindowIdle { get { return WindowState == FormWindowState.Minimized || Form.ActiveForm != this; } }
 
         void InitMem()
         {
             if (memTimer != null) return;
-            memTimer = new Timer { Interval = 15000 };
+            memTimer = new Timer { Interval = 30000 };
             memTimer.Tick += (s, e) => MemTick();
             memTimer.Start();
-            Activated += (s, e) => UpdateMusicMode();
-            Deactivate += (s, e) => { UpdateMusicMode(); if (S.MemoryKeeper != "off") BeginInvoke((Action)(() => TrimWorkingSets())); };
-            Resize += (s, e) => UpdateMusicMode();
+            Activated += OnActivationChanged;
+            Deactivate += OnActivationChanged;
+            Resize += OnWindowResize;
             Task.Run(() => CleanupJunk());
+        }
+
+        void OnActivationChanged(object sender, EventArgs e) { if (!closing) UpdateMusicMode(); }
+
+        void OnWindowResize(object sender, EventArgs e)
+        {
+            if (closing || WindowState == lastWindowState) return;
+            lastWindowState = WindowState;
+            SyncVisibility();
+            UpdateMusicMode();
         }
 
         static void CleanupJunk()
@@ -52,90 +63,264 @@ namespace MintLite
                 foreach (string f in Directory.GetFiles(u, "*.zip")) try { File.Delete(f); } catch { }
                 foreach (string f in Directory.GetFiles(u, "*.part")) try { File.Delete(f); } catch { }
             }
-            catch { }
+            catch (Exception ex) { Log.Error("cleanup", ex); }
         }
 
-        bool AnyAudible()
+        // ---------------------------------------------------------- タブの停止と再開
+        // 停止は TrySuspendAsync / Resume だけを使う(MemoryUsageTargetLevel とは併用しない)。
+
+        bool IsOnScreen(Tab t) { return t == cur && WindowState != FormWindowState.Minimized; }
+
+        static bool IsAudible(Tab t)
         {
-            foreach (var t in tabs) { try { if (t.Web != null && t.Web.IsDocumentPlayingAudio) return true; } catch { } }
-            return false;
+            try { return t.Web != null && t.Web.IsDocumentPlayingAudio; } catch { return false; }
+        }
+
+        void ShowTab(Tab t)
+        {
+            if (t == null || t.Ctl == null || t.Web == null) return;
+            try
+            {
+                if (t.Web.IsSuspended) t.Web.Resume();
+                t.Suspended = false;
+                t.Ctl.IsVisible = true;
+            }
+            catch (Exception ex) { Log.Error("resume", ex); }
+        }
+
+        /// <summary>最小化中は表示中のタブの描画を止め(音は止まらない)、戻したら再開する</summary>
+        void SyncVisibility()
+        {
+            if (cur == null || cur.Ctl == null) return;
+            if (WindowState == FormWindowState.Minimized) { try { cur.Ctl.IsVisible = false; } catch (Exception ex) { Log.Error("hide", ex); } }
+            else ShowTab(cur);
+            RefreshBar();
+        }
+
+        async Task<bool> SuspendTabAsync(Tab t)
+        {
+            if (closing || t.Closed || t.Ctl == null || t.Web == null || t.Suspended || t.Suspending || t.Busy || t.Creating) return false;
+            if (IsOnScreen(t) || DateTime.Now < t.RetrySuspendAt) return false;
+            var w = t.Web;
+            t.Suspending = true;
+            try
+            {
+                t.Ctl.IsVisible = false; // 非表示にしてからでないと停止できない
+                bool ok = await w.TrySuspendAsync();
+                if (closing || t.Closed || t.Web != w) return false;
+                if (!ok) { t.RetrySuspendAt = DateTime.Now.AddMinutes(5); return false; }
+                // 待っている間に表示されたり音が鳴り始めたら、すぐ戻す
+                if (IsOnScreen(t)) { ShowTab(t); return false; }
+                if (IsAudible(t)) { w.Resume(); return false; }
+                t.Suspended = true;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                t.RetrySuspendAt = DateTime.Now.AddMinutes(5);
+                Log.Error("suspend", ex);
+                if (!closing && !t.Closed && t.Web == w && IsOnScreen(t)) ShowTab(t);
+                return false;
+            }
+            finally { t.Suspending = false; }
+        }
+
+        /// <summary>タブの WebView2 を破棄する(タブを閉じる・スリープ・手動解放で共通)</summary>
+        void DisposeWebView(Tab t)
+        {
+            CancelTranslation(t);
+            var c = t.Ctl;
+            t.Ctl = null; t.Web = null; t.Suspended = false; t.Filtered = false; t.CosmeticId = null; t.Busy = false;
+            if (c != null) { try { c.Close(); } catch (Exception ex) { Log.Error("close-webview", ex); } }
+        }
+
+        async Task PowerTickAsync()
+        {
+            if (powerBusy || closing) return; // 前の回が終わっていなければ重ねて走らせない
+            powerBusy = true;
+            try
+            {
+                if (cur != null) cur.Last = DateTime.Now;
+                var now = DateTime.Now;
+                bool changed = false;
+                foreach (var t in tabs.ToList())
+                {
+                    if (closing) return;
+                    if (t == cur || t.Closed || t.Ctl == null || t.Busy || t.Creating || t.Suspending) continue;
+                    var idleSec = (now - t.Last).TotalSeconds;
+                    if (idleSec < S.SuspendSeconds || MediaRecent(t)) continue;
+                    if (S.Sleep && !t.Pinned && idleSec >= S.SleepMinutes * 60) { DisposeWebView(t); changed = true; continue; }
+                    if (await SuspendTabAsync(t)) changed = true;
+                }
+                if (changed) RefreshBar();
+            }
+            finally { powerBusy = false; }
+        }
+
+        // ---------------------------------------------------------- OSのメモリが少ないときだけの対応
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct MEMORYSTATUSEX { public uint dwLength, dwMemoryLoad; public ulong ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual; }
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX m);
+
+        static int MemoryLoadPercent()
+        {
+            var m = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX)) };
+            return GlobalMemoryStatusEx(ref m) ? (int)m.dwMemoryLoad : 0;
         }
 
         void MemTick()
         {
-            try
-            {
-                string mode = S.MemoryKeeper;
-                bool idle = WindowIdle;
-                double span = (DateTime.Now - lastTrim).TotalSeconds;
-                bool doTrim = musicOn ? span >= 30
-                    : mode == "strong" ? span >= 15
-                    : mode == "standard" && (idle || IdleSeconds() >= 20) && span >= 45;
-                if (doTrim) { lastTrim = DateTime.Now; TrimWorkingSets(); }
-                UpdateMusicMode();
-            }
-            catch { }
+            if (closing) return;
+            UpdateMusicMode();
+            if (S.MemoryKeeper == "off" || (DateTime.Now - lastPressure).TotalSeconds < 60) return;
+            if (MemoryLoadPercent() < (S.MemoryKeeper == "strong" ? 75 : 90)) return;
+            lastPressure = DateTime.Now;
+            Fire(FreezeOthersAsync()); // 強制的な追い出しはせず、裏のタブを早めに停止する
         }
 
-        /// <summary>裏で音楽・動画の音だけ流しているときは最軽量: 描画を止め、メモリを抑え、優先度を下げ、他のタブを止める</summary>
+        /// <summary>裏で音楽・動画の音だけ流しているときは、他のタブを止めて優先度を下げる</summary>
         void UpdateMusicMode()
         {
-            if (!S.MusicMode) { if (musicOn) SetMusicMode(false); return; }
-            bool want = WindowIdle && AnyAudible();
+            if (closing) return;
+            bool want = S.MusicMode && WindowIdle && tabs.Any(IsAudible);
             if (want != musicOn) SetMusicMode(want);
-            else if (musicOn) FreezeOthers();
+            else if (musicOn) Fire(FreezeOthersAsync());
         }
 
         void SetMusicMode(bool on)
         {
             musicOn = on;
-            try
-            {
-                foreach (var t in tabs.ToList())
-                {
-                    if (t.Ctl == null || t.Web == null) continue;
-                    bool audible = false;
-                    try { audible = t.Web.IsDocumentPlayingAudio; } catch { }
-                    if (on)
-                    {
-                        try { t.Web.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low; } catch { }
-                        if (t == cur && WindowState == FormWindowState.Minimized) { try { t.Ctl.IsVisible = false; } catch { } }
-                    }
-                    else
-                    {
-                        if (t == cur) { try { t.Ctl.IsVisible = true; t.Web.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal; } catch { } }
-                        else if (audible) { try { t.Web.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal; } catch { } }
-                    }
-                }
-                SetPriority(on ? ProcessPriorityClass.BelowNormal : ProcessPriorityClass.Normal);
-                if (on) { FreezeOthers(); lastTrim = DateTime.Now; TrimWorkingSets(); }
-            }
-            catch { }
+            SetPriority(on ? ProcessPriorityClass.BelowNormal : ProcessPriorityClass.Normal);
+            if (on) Fire(FreezeOthersAsync());
         }
 
-        /// <summary>音が出ていないタブは今すぐ一時停止(CPU 0)にする</summary>
-        async void FreezeOthers()
+        /// <summary>画面に出ておらず音も出ていないタブを停止する</summary>
+        async Task FreezeOthersAsync()
         {
+            if (freezeBusy || closing) return;
+            freezeBusy = true;
             try
             {
+                bool changed = false;
                 foreach (var t in tabs.ToList())
                 {
-                    if (t.Ctl == null || t.Web == null || t.Suspended || t.Busy) continue;
-                    if (t == cur && WindowState != FormWindowState.Minimized) continue;
-                    bool audible = false;
-                    try { audible = t.Web.IsDocumentPlayingAudio; } catch { }
-                    if (audible || t.AudibleUntil > DateTime.Now) continue;
-                    try { t.Ctl.IsVisible = false; if (await t.Web.TrySuspendAsync()) t.Suspended = true; } catch { }
+                    if (closing) return;
+                    if (IsAudible(t) || t.AudibleUntil > DateTime.Now) continue;
+                    if (await SuspendTabAsync(t)) changed = true;
                 }
-                RefreshBar();
+                if (changed) RefreshBar();
             }
-            catch { }
+            finally { freezeBusy = false; }
         }
 
-        static void SetPriority(ProcessPriorityClass pc)
+        // ---------------------------------------------------------- プロセスとメモリの計測
+
+        [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
+
+        int[] pidCache;
+        DateTime pidAt, memAt;
+        int memWs, memPrivate;
+
+        /// <summary>自分と WebView2 のプロセス(2秒だけ使い回す)</summary>
+        int[] MintPids()
         {
-            foreach (int pid in GetMintProcessTreeIds())
-                try { using (var p = Process.GetProcessById(pid)) p.PriorityClass = pc; } catch { }
+            if (pidCache != null && (DateTime.Now - pidAt).TotalSeconds < 2) return pidCache;
+            var ids = new List<int>();
+            using (var p = Process.GetCurrentProcess()) ids.Add(p.Id);
+            try { if (env != null) ids.AddRange(env.GetProcessInfos().Select(i => i.ProcessId)); }
+            catch (Exception ex) { Log.Error("process-list", ex); }
+            pidCache = ids.Distinct().ToArray();
+            pidAt = DateTime.Now;
+            return pidCache;
+        }
+
+        void ForEachMintProcess(Action<Process> action)
+        {
+            foreach (int pid in MintPids())
+            {
+                try { using (var p = Process.GetProcessById(pid)) action(p); }
+                catch (ArgumentException) { } // 終了済み
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
+            }
+        }
+
+        void MeasureMemory()
+        {
+            if ((DateTime.Now - memAt).TotalSeconds < 1) return;
+            long ws = 0, pv = 0;
+            ForEachMintProcess(p => { ws += p.WorkingSet64; pv += p.PrivateMemorySize64; });
+            memWs = (int)(ws / 1048576); memPrivate = (int)(pv / 1048576);
+            memAt = DateTime.Now;
+        }
+
+        /// <summary>ワーキングセットの合計(プロセス間の共有分は重複して数える)</summary>
+        int GetTotalMemoryMb() { MeasureMemory(); return memWs; }
+
+        /// <summary>「未使用メモリを解放」ボタン専用。自動では呼ばない。</summary>
+        void TrimWorkingSets()
+        {
+            ForEachMintProcess(p => SetProcessWorkingSetSize(p.Handle, new IntPtr(-1), new IntPtr(-1)));
+            memAt = DateTime.MinValue;
+        }
+
+        void SetPriority(ProcessPriorityClass pc) { ForEachMintProcess(p => p.PriorityClass = pc); }
+
+        // ---------------------------------------------------------- 内部ページへの通知(ポーリングしない)
+
+        bool ShowingPage(string url) { return cur != null && cur.Web != null && IsOnScreen(cur) && cur.Url != null && cur.Url.StartsWith(url, StringComparison.OrdinalIgnoreCase); }
+
+        const string TasksUrl = "https://mint.local/tasks.html", DownloadsUrl = "https://mint.local/downloads.html";
+
+        /// <summary>タブの追加・削除・停止・再開をまとめて、表示中のタスク画面へ知らせる</summary>
+        void NotifyTasks()
+        {
+            if (closing || !ShowingPage(TasksUrl)) return;
+            if (notifyTimer == null)
+            {
+                notifyTimer = new Timer { Interval = 250 };
+                notifyTimer.Tick += (s, e) => { notifyTimer.Stop(); if (!closing && ShowingPage(TasksUrl)) SendTasksToWeb(cur.Web, false); };
+            }
+            if (!notifyTimer.Enabled) notifyTimer.Start();
+        }
+
+        void NotifyDownloads()
+        {
+            if (closing) return;
+            if (dlTimer == null)
+            {
+                dlTimer = new Timer { Interval = 500 };
+                dlTimer.Tick += (s, e) =>
+                {
+                    dlTimer.Stop();
+                    if (!closing && ShowingPage(DownloadsUrl)) Post(cur.Web, new { cmd = "downloadsData", items = DOWNLOADS });
+                };
+            }
+            if (!dlTimer.Enabled) dlTimer.Start(); // 0.5秒に1回まで
+        }
+
+        void Post(CoreWebView2 web, object message)
+        {
+            try { if (web != null) web.PostWebMessageAsJson(Store.J.Serialize(message)); }
+            catch (Exception ex) { Log.Error("post-message", ex); }
+        }
+
+        // ---------------------------------------------------------- 終了処理
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            closing = true;
+            try { if (clipText != null && Clipboard.ContainsText() && Clipboard.GetText() == clipText) Clipboard.Clear(); } catch { }
+            foreach (var tm in new[] { powerTimer, memTimer, notifyTimer, dlTimer, zoomTimer, sugTimer, clipTimer })
+                if (tm != null) { tm.Stop(); tm.Dispose(); }
+            Activated -= OnActivationChanged; Deactivate -= OnActivationChanged; Resize -= OnWindowResize;
+            foreach (var t in tabs)
+            {
+                CancelTranslation(t);
+                if (!S.ClearOnExit) DisposeWebView(t); // 終了時消去の途中は閉じない(従来どおりプロセス終了に任せる)
+            }
+            base.OnFormClosed(e);
         }
 
         // ======================================================= 保存場所

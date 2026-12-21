@@ -1,0 +1,375 @@
+"""Windows 上で実際の MintLite.exe を動かす確認と性能測定 (CI用)。
+使い方: python e2e.py <ラベル=exeパス> [...]
+リモートデバッグ(WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS)でページを操作し、psutil で測る。
+"""
+import csv, ctypes, json, os, shutil, statistics, subprocess, sys, threading, time, urllib.request
+from ctypes import wintypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import psutil
+import websocket
+
+HTTP, DEBUG = 8765, 9333
+BASE = "http://127.0.0.1:%d" % HTTP
+DATA = os.path.join(os.environ["APPDATA"], "MintLite")
+hits = []  # (時刻, パス)
+user32 = ctypes.windll.user32
+
+PAGE = """<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>page %(n)s</title></head><body>
+<h1>テストページ %(n)s</h1>%(body)s
+<script>setInterval(function(){fetch('/beacon?n=%(n)s',{cache:'no-store'})},1000);
+function startAudio(){var a=new AudioContext(),o=a.createOscillator(),g=a.createGain();g.gain.value=0.05;o.connect(g);g.connect(a.destination);o.start();a.resume();return a.state}</script></body></html>"""
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        hits.append((time.time(), self.path))
+        kind, body, extra = "text/html; charset=utf-8", b"ok", {}
+        if self.path.startswith("/p?n="):
+            n = self.path.split("=")[1]
+            body = (PAGE % {"n": n, "body": "<p>本文の行です。</p>" * 300}).encode()
+        elif self.path.startswith("/dl"):
+            kind, body, extra = "application/octet-stream", b"x" * 200000, {"Content-Disposition": "attachment; filename=e2e.bin"}
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        for k, v in extra.items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def count(path, since):
+    return sum(1 for t, p in list(hits) if p == path and t >= since)
+
+
+def wait_hit(path, since, timeout=40):
+    end = time.time() + timeout
+    while time.time() < end:
+        for t, p in list(hits):
+            if p == path and t >= since:
+                return t - since
+        time.sleep(0.05)
+    return None
+
+
+def targets():
+    with urllib.request.urlopen("http://127.0.0.1:%d/json" % DEBUG, timeout=5) as r:
+        return json.load(r)
+
+
+def evaluate(url_end, expr, timeout=20):
+    for _ in range(40):
+        t = [x for x in targets() if x.get("type") == "page" and x.get("url", "").endswith(url_end)]
+        if t:
+            break
+        time.sleep(0.5)
+    else:
+        raise RuntimeError("target not found: " + url_end)
+    ws = websocket.create_connection(t[-1]["webSocketDebuggerUrl"], timeout=timeout, suppress_origin=True)
+    try:
+        ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
+                            "params": {"expression": expr, "userGesture": True, "awaitPromise": True, "returnByValue": True}}))
+        while True:
+            m = json.loads(ws.recv())
+            if m.get("id") == 1:
+                return m.get("result", {}).get("result", {}).get("value")
+    finally:
+        ws.close()
+
+
+def tree(pid):
+    try:
+        p = psutil.Process(pid)
+        return [p] + p.children(recursive=True)
+    except psutil.Error:
+        return []
+
+
+def memory(pid):
+    ws = pv = n = 0
+    for p in tree(pid):
+        try:
+            m = p.memory_info()
+            ws += m.rss
+            pv += m.private
+            n += 1
+        except psutil.Error:
+            pass
+    return round(ws / 1048576), round(pv / 1048576), n
+
+
+def cpu_times(pid):
+    out = {}
+    for p in tree(pid):
+        try:
+            c = p.cpu_times()
+            out[p.pid] = c.user + c.system
+        except psutil.Error:
+            pass
+    return out
+
+
+def cpu_percent(pid, seconds):
+    """1コアを100%とした、期間中の平均CPU使用率"""
+    a = cpu_times(pid)
+    time.sleep(seconds)
+    b = cpu_times(pid)
+    return round(sum(max(0, v - a.get(k, 0)) for k, v in b.items()) * 100 / seconds, 2)
+
+
+def windows_of(pid):
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def cb(h, _):
+        p = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(h, ctypes.byref(p))
+        buf = ctypes.create_unicode_buffer(300)
+        user32.GetWindowTextW(h, buf, 300)
+        if p.value == pid and user32.IsWindowVisible(h) and "MintLite" in buf.value:
+            found.append(h)
+        return True
+
+    user32.EnumWindows(cb, 0)
+    return found
+
+
+def ctrl_key(hwnd, vk):
+    user32.keybd_event(0x12, 0, 0, 0)
+    user32.keybd_event(0x12, 0, 2, 0)
+    user32.SetForegroundWindow(hwnd)
+    time.sleep(0.3)
+    user32.keybd_event(0x11, 0, 0, 0)
+    user32.keybd_event(vk, 0, 0, 0)
+    user32.keybd_event(vk, 0, 2, 0)
+    user32.keybd_event(0x11, 0, 2, 0)
+
+
+def reset_profile(block=True, plugins=False):
+    for _ in range(20):
+        shutil.rmtree(DATA, ignore_errors=True)
+        if not os.path.exists(DATA):
+            break
+        time.sleep(0.5)
+    os.makedirs(DATA, exist_ok=True)
+    s = {"Ver": 7, "CheckUpdates": False, "Restore": True, "Block": block, "SuggestGoogle": False,
+         "Tabs": [{"Url": BASE + "/p?n=1", "Title": "p1", "Pinned": False}], "Active": 0}
+    with open(os.path.join(DATA, "settings.json"), "w", encoding="utf-8") as f:
+        json.dump(s, f)
+    if plugins:
+        for name, enabled in (("on", True), ("off", False)):
+            d = os.path.join(DATA, "plugins", name)
+            os.makedirs(d)
+            with open(os.path.join(d, "manifest.json"), "w") as f:
+                json.dump({"id": name, "name": name, "enabled": enabled, "matches": ["*://*/*"], "js": ["c.js", "../evil.js"]}, f)
+            with open(os.path.join(d, "c.js"), "w") as f:
+                f.write("document.documentElement.setAttribute('data-%s','1')" % name)
+        with open(os.path.join(DATA, "plugins", "evil.js"), "w") as f:
+            f.write("document.documentElement.setAttribute('data-evil','1')")
+
+
+def start(exe, *args):
+    env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=%d" % DEBUG)
+    t0 = time.time()
+    return subprocess.Popen([exe] + list(args), env=env, cwd=os.path.dirname(exe)), t0
+
+
+def stop(proc):
+    """ウィンドウを閉じて、全プロセスが終わるまで待つ。正常に終われば True"""
+    procs = tree(proc.pid)
+    for h in windows_of(proc.pid):
+        user32.PostMessageW(h, 0x0010, 0, 0)
+    ok = True
+    try:
+        proc.wait(20)
+    except subprocess.TimeoutExpired:
+        ok = False
+    _, alive = psutil.wait_procs(procs, timeout=15)
+    for p in alive:
+        try:
+            p.kill()
+        except psutil.Error:
+            pass
+    time.sleep(2)
+    return ok and not alive
+
+
+def open_tab(current, url, wait_path=None):
+    t = time.time()
+    evaluate(current, "window.open(%s);1" % json.dumps(url))
+    if wait_path:
+        return wait_hit(wait_path, t)
+    time.sleep(3)
+
+
+def scenario(label, exe):
+    r, checks = {}, []
+    reset_profile()
+    proc, t0 = start(exe)
+    r["startup_s"] = round(wait_hit("/p?n=1", t0) or -1, 2)
+    time.sleep(10)
+    cur = "/p?n=1"
+    peak = 0.0
+    for i in range(2, 11):
+        ok = open_tab(cur, BASE + "/p?n=%d" % i, "/p?n=%d" % i)
+        checks.append(("tab %d open" % i, ok is not None))
+        cur = "/p?n=%d" % i
+        peak = max(peak, cpu_percent(proc.pid, 1))
+        if i == 5:
+            time.sleep(8)
+            r["cpu_normal_5tabs_pct"] = cpu_percent(proc.pid, 15)
+            r["ws_5tabs_mb"], r["private_5tabs_mb"], r["procs_5tabs"] = memory(proc.pid)
+    r["cpu_peak_opening_pct"] = peak
+    time.sleep(8)
+    r["ws_10tabs_mb"], r["private_10tabs_mb"], r["procs_10tabs"] = memory(proc.pid)
+    time.sleep(50)
+    r["cpu_idle_10tabs_pct"] = cpu_percent(proc.pid, 30)
+    r["ws_10tabs_idle_mb"], r["private_10tabs_idle_mb"], _ = memory(proc.pid)
+    since = time.time() - 8
+    suspended = sum(1 for i in range(1, 10) if count("/beacon?n=%d" % i, since) == 0)
+    r["background_tabs_stopped"] = suspended
+    checks.append(("background tabs suspended (9)", suspended == 9))
+    checks.append(("active tab keeps running", count("/beacon?n=10", since) > 0))
+    wins = windows_of(proc.pid)
+    checks.append(("main window found", bool(wins)))
+    if wins:
+        user32.ShowWindow(wins[0], 6)
+        time.sleep(10)
+        r["cpu_minimized_pct"] = cpu_percent(proc.pid, 20)
+        r["ws_minimized_mb"], r["private_minimized_mb"], _ = memory(proc.pid)
+        t = time.time()
+        user32.ShowWindow(wins[0], 9)
+        back = wait_hit("/beacon?n=10", t, 15)
+        r["restore_first_beacon_s"] = round(back, 2) if back is not None else ""
+        checks.append(("restore from minimized", back is not None))
+        t = time.time()
+        ctrl_key(wins[0], 0x31)  # Ctrl+1
+        back = wait_hit("/beacon?n=1", t, 15)
+        r["switch_to_suspended_first_beacon_s"] = round(back, 2) if back is not None else ""
+        checks.append(("resume suspended tab (Ctrl+1)", back is not None))
+    checks.append(("clean exit, no leftover process", stop(proc)))
+    with open(os.path.join(DATA, "settings.json"), encoding="utf-8-sig") as f:
+        checks.append(("session saved (10 tabs)", len(json.load(f).get("Tabs", [])) == 10))
+    proc, t0 = start(exe)
+    checks.append(("restart restores session", wait_hit("/p?n=1", t0) is not None or wait_hit("/p?n=10", t0, 5) is not None))
+    time.sleep(3)
+    stop(proc)
+    return r, checks
+
+
+def features(exe):
+    checks = []
+    reset_profile(plugins=True)
+    proc, t0 = start(exe)
+    wait_hit("/p?n=1", t0)
+    time.sleep(4)
+    cmd = []
+    for p in tree(proc.pid):
+        try:
+            c = " ".join(p.cmdline())
+            if "msedgewebview2" in p.name().lower() and "--type=" not in c:
+                cmd.append(c)
+        except psutil.Error:
+            pass
+    line = cmd[0] if cmd else ""
+    print("INFO browser args: " + line[line.find(" --"):][:1500])
+    checks.append(("browser args readable", bool(line)))
+    checks.append(("SmartScreen is not disabled", "msSmartScreenProtection" not in line))
+    attr = lambda a: evaluate("/p?n=1", "document.documentElement.getAttribute('data-%s')" % a)
+    checks.append(("plugin: enabled one runs", attr("on") == "1"))
+    checks.append(("plugin: disabled one does not run", attr("off") is None))
+    checks.append(("plugin: ../ outside folder rejected", attr("evil") is None))
+    status = evaluate("/p?n=1", "fetch('/pagead/x',{cache:'no-store'}).then(r=>r.status)")
+    checks.append(("adblock ON blocks /pagead/", status == 403))
+    t = time.time()
+    evaluate("/p?n=1", "location.href='/dl';1")
+    checks.append(("download starts", wait_hit("/dl", t) is not None))
+    time.sleep(3)
+    open_tab("/p?n=1", "https://mint.local/downloads.html")
+    text = evaluate("/downloads.html", "document.getElementById('list').textContent")
+    checks.append(("downloads page shows completed item", "完了" in (text or "") and "e2e" in (text or "")))
+    open_tab("/downloads.html", "https://mint.local/tasks.html")
+    n = evaluate("/tasks.html", "document.querySelectorAll('#list .item').length")
+    checks.append(("tasks page lists tabs", n == 3))
+    mem = evaluate("/tasks.html", "document.getElementById('mem').textContent+'/'+document.getElementById('priv').textContent")
+    checks.append(("tasks page shows memory", bool(mem) and "-" not in mem))
+    open_tab("/tasks.html", BASE + "/p?n=2", "/p?n=2")
+    open_tab("/p?n=2", "https://mint.local/settings.html")
+    checks.append(("settings page loads", (evaluate("/settings.html", "document.body.textContent.length") or 0) > 200))
+    stop(proc)
+
+    reset_profile(block=False)
+    proc, t0 = start(exe)
+    wait_hit("/p?n=1", t0)
+    time.sleep(4)
+    status = evaluate("/p?n=1", "fetch('/pagead/x',{cache:'no-store'}).then(r=>r.status)")
+    checks.append(("adblock OFF lets it through", status == 200))
+    # 音を出すタブ: 裏に回しても止まらないこと(CI には音声装置がない場合があるので参考値)
+    print("INFO audio context: %s" % evaluate("/p?n=1", "startAudio()"))
+    time.sleep(3)
+    open_tab("/p?n=1", BASE + "/p?n=2", "/p?n=2")
+    time.sleep(60)
+    alive = count("/beacon?n=1", time.time() - 8) > 0
+    print("INFO background audio tab still running after 60s: %s" % alive)
+    stop(proc)
+
+    reset_profile()
+    t = time.time()
+    proc, _ = start(exe, "--inprivate", BASE + "/p?n=7")
+    checks.append(("private window loads page", wait_hit("/p?n=7", t) is not None))
+    time.sleep(3)
+    stop(proc)
+    checks.append(("private window saves no history", not os.path.exists(os.path.join(DATA, "history.json"))))
+    return checks
+
+
+def main():
+    server = ThreadingHTTPServer(("127.0.0.1", HTTP), H)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    builds = [a.split("=", 1) for a in sys.argv[1:]]
+    failed = False
+    runs = {label: [] for label, _ in builds}
+    for i in range(3):  # 版を交互に測って、実行順の偏りを減らす
+        for label, exe in builds:
+            exe = os.path.abspath(exe)
+            try:
+                r, checks = scenario(label, exe)
+            except Exception as ex:
+                r, checks = {}, [("scenario finished: %r" % ex, False)]
+                subprocess.run("taskkill /F /T /IM MintLite.exe", shell=True, capture_output=True)
+            runs[label].append(r)
+            print("RUN %s #%d %s" % (label, i + 1, json.dumps(r)))
+            for name, ok in checks:
+                if not ok:
+                    print("%s %s: %s" % ("FAIL" if label == builds[-1][0] else "INFO(old) NG", label, name))
+                    failed = failed or label == builds[-1][0]
+            if i == 0:
+                print("CHECKS %s: %d/%d passed" % (label, sum(ok for _, ok in checks), len(checks)))
+    try:
+        for name, ok in features(os.path.abspath(builds[-1][1])):
+            print("%s %s" % ("PASS" if ok else "FAIL", name))
+            failed = failed or not ok
+    except Exception as ex:
+        print("FAIL features: %r" % ex)
+        failed = True
+    keys = []
+    for label in runs:
+        for r in runs[label]:
+            keys += [k for k in r if k not in keys]
+    with open("perf.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["metric"] + [l for l, _ in builds] + [l + "_runs" for l, _ in builds])
+        for k in keys:
+            vals = {l: [r[k] for r in runs[l] if r.get(k, "") != ""] for l, _ in builds}
+            w.writerow([k] + [statistics.median(vals[l]) if vals[l] else "未測定" for l, _ in builds]
+                       + [" ".join(str(v) for v in vals[l]) for l, _ in builds])
+    print("=== perf.csv ===")
+    print(open("perf.csv", encoding="utf-8", errors="replace").read())
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

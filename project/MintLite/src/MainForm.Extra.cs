@@ -151,23 +151,6 @@ namespace MintLite
             try { return t.Web != null && t.Web.IsDocumentPlayingAudio; } catch { return false; }
         }
 
-        const string MediaProbe = "(function(){try{var m=document.querySelectorAll('video,audio');for(var i=0;i<m.length;i++){var v=m[i];if(!v.paused&&!v.ended&&v.readyState>2&&!v.muted&&v.volume>0)return true}}catch(e){}return false})()";
-
-        async Task<bool> MediaActiveAsync(Tab t)
-        {
-            var now = DateTime.Now;
-            try { if (t.Web != null && t.Web.IsDocumentPlayingAudio) { t.AudibleUntil = now.AddMinutes(3); return true; } } catch { }
-            if (t.AudibleUntil > now) return true;
-            if (t.Web == null || t.Suspended) return false;
-            try
-            {
-                string r = await t.Web.ExecuteScriptAsync(MediaProbe);
-                if (r == "true") { t.AudibleUntil = now.AddMinutes(3); return true; }
-            }
-            catch { }
-            return false;
-        }
-
         // ======================================================= 検索・アドレスバー
 
         static string ApplyKeyword(string s)
@@ -230,11 +213,13 @@ namespace MintLite
             return s.IndexOf(' ') < 0 && (s.Contains(".") || s.Contains("://") || s.StartsWith("localhost"));
         }
 
+        static bool Has(string s, string q) { return s != null && s.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0; }
+
         List<KeyValuePair<string, string>> LocalHits(string q, int max)
         {
-            return BM.Where(b => (b.Title ?? "").ToLowerInvariant().Contains(q) || (b.Url ?? "").ToLowerInvariant().Contains(q))
+            return BM.Where(b => Has(b.Title, q) || Has(b.Url, q))
                      .Select(b => new KeyValuePair<string, string>(string.IsNullOrEmpty(b.Title) ? b.Url : b.Title, b.Url))
-                     .Concat(HIST.Where(h => (h.Title ?? "").ToLowerInvariant().Contains(q) || (h.Url ?? "").ToLowerInvariant().Contains(q))
+                     .Concat(HIST.Where(h => Has(h.Title, q) || Has(h.Url, q))
                                  .Select(h => new KeyValuePair<string, string>(string.IsNullOrEmpty(h.Title) ? h.Url : h.Title, h.Url)))
                      .GroupBy(x => x.Value).Select(g => g.First()).Take(max).ToList();
         }
@@ -340,6 +325,8 @@ namespace MintLite
             bmBar.Visible = S.ShowBookmarksBar && !fsActive;
             if (prevVert != S.VerticalTabs) ApplyTabLayout();
             ApplyTheme();
+            ApplyBlockAll();
+            UpdateMusicMode();
             bool restart = pCache != S.CacheMb || pLimit != S.RendererLimit || pHw != S.HardwareAccel || pKeep != S.KeepMediaAlive || pLang != S.TranslateLang;
             try { if (t.Web != null) t.Web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "saved", warnings = warn, restart = restart, isDark = theme.IsDark })); } catch { }
         }
@@ -583,7 +570,7 @@ namespace MintLite
             Item(m, "タブを複製", "", (s, e) => { var nt = AddTab(t.Url, t.Title, true); Fire(SelectTabAsync(nt)); });
             Item(m, t.Pinned ? "タブの固定を解除" : "タブを固定", "", (s, e) => TogglePin(t));
             if (t.Web != null) Item(m, t.Web.IsMuted ? "サイトのミュートを解除" : "サイトをミュート", "", (s, e) => { t.Web.IsMuted = !t.Web.IsMuted; RefreshBar(); });
-            if (t != cur && t.Ctl != null) Item(m, "このタブのメモリを解放", "", (s, e) => { try { t.Ctl.Close(); } catch { } t.Ctl = null; t.Web = null; TrimWorkingSets(); RefreshBar(); });
+            if (t != cur && t.Ctl != null) Item(m, "このタブのメモリを解放", "", (s, e) => { if (t != cur) { DisposeWebView(t); RefreshBar(); } });
             m.Items.Add(new ToolStripSeparator());
             Item(m, "タブを閉じる", "Ctrl+W", (s, e) => CloseTab(t));
             Item(m, "他のタブを閉じる", "", (s, e) => { foreach (var x in tabs.ToList()) if (x != t && !x.Pinned) CloseTab(x); });
