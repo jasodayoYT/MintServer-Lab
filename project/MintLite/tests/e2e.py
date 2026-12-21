@@ -138,14 +138,48 @@ def windows_of(pid):
 
 
 def ctrl_key(hwnd, vk):
-    user32.keybd_event(0x12, 0, 0, 0)
-    user32.keybd_event(0x12, 0, 2, 0)
+    """Activate the real app window before sending a shortcut; fail clearly if focus was denied."""
+    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+    user32.BringWindowToTop(hwnd)
     user32.SetForegroundWindow(hwnd)
-    time.sleep(0.3)
-    user32.keybd_event(0x11, 0, 0, 0)
+
+    # A foreground transition can be blocked when the CI runner changes input threads.
+    # Temporarily attach the test thread to the foreground and target window threads.
+    kernel32 = ctypes.windll.kernel32
+    current_tid = kernel32.GetCurrentThreadId()
+    foreground = user32.GetForegroundWindow()
+    foreground_tid = user32.GetWindowThreadProcessId(foreground, None) if foreground else 0
+    target_tid = user32.GetWindowThreadProcessId(hwnd, None)
+    attached = []
+    try:
+        for tid in (foreground_tid, target_tid):
+            if tid and tid != current_tid and tid not in attached:
+                if user32.AttachThreadInput(current_tid, tid, True):
+                    attached.append(tid)
+        user32.BringWindowToTop(hwnd)
+        user32.SetActiveWindow(hwnd)
+        user32.SetFocus(hwnd)
+        user32.SetForegroundWindow(hwnd)
+    finally:
+        for tid in reversed(attached):
+            user32.AttachThreadInput(current_tid, tid, False)
+
+    deadline = time.time() + 3
+    while time.time() < deadline and user32.GetForegroundWindow() != hwnd:
+        user32.SetForegroundWindow(hwnd)
+        time.sleep(0.05)
+    if user32.GetForegroundWindow() != hwnd:
+        raise RuntimeError("cannot activate MintLite window before Ctrl+%s (foreground hwnd=%s)" % (vk, user32.GetForegroundWindow()))
+
+    time.sleep(0.15)
+    user32.keybd_event(0x11, 0, 0, 0)  # Ctrl down
+    time.sleep(0.05)
     user32.keybd_event(vk, 0, 0, 0)
+    time.sleep(0.05)
     user32.keybd_event(vk, 0, 2, 0)
-    user32.keybd_event(0x11, 0, 2, 0)
+    time.sleep(0.05)
+    user32.keybd_event(0x11, 0, 2, 0)  # Ctrl up
+    time.sleep(0.15)
 
 
 def reset_profile(block=True, plugins=False):
@@ -251,7 +285,9 @@ def scenario(label, exe):
         checks.append(("resume suspended tab (Ctrl+1)", back is not None))
     checks.append(("clean exit, no leftover process", stop(proc)))
     with open(os.path.join(DATA, "settings.json"), encoding="utf-8-sig") as f:
-        checks.append(("session saved (10 tabs)", len(json.load(f).get("Tabs", [])) == 10))
+        saved = json.load(f)
+        checks.append(("session saved (10 tabs)", len(saved.get("Tabs", [])) == 10))
+        checks.append(("Ctrl+1 selected first tab", saved.get("Active") == 0))
     proc, t0 = start(exe)
     checks.append(("restart restores session", wait_hit("/p?n=1", t0) is not None or wait_hit("/p?n=10", t0, 5) is not None))
     time.sleep(3)
