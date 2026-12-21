@@ -2,7 +2,7 @@
 使い方: python e2e.py <ラベル=exeパス> [...]
 リモートデバッグ(WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS)でページを操作し、psutil で測る。
 """
-import csv, ctypes, json, os, shutil, statistics, subprocess, sys, threading, time, urllib.request
+import csv, ctypes, json, os, shutil, statistics, subprocess, sys, threading, time, urllib.request, winreg
 from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import psutil
@@ -172,9 +172,8 @@ def reset_profile(block=True, plugins=False):
 
 
 def start(exe, *args):
-    env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=%d" % DEBUG)
     t0 = time.time()
-    return subprocess.Popen([exe] + list(args), env=env, cwd=os.path.dirname(exe)), t0
+    return subprocess.Popen([exe] + list(args), cwd=os.path.dirname(exe)), t0
 
 
 def stop(proc):
@@ -326,7 +325,15 @@ def features(exe):
     return checks
 
 
+def debug_policy():
+    """CI は管理者権限で動くため、環境変数は WebView2 に無視される。端末全体のポリシーで指定する(CI専用)。"""
+    key = r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+    with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, key, 0, winreg.KEY_SET_VALUE) as k:
+        winreg.SetValueEx(k, "MintLite.exe", 0, winreg.REG_SZ, "--remote-debugging-port=%d --remote-allow-origins=*" % DEBUG)
+
+
 def main():
+    debug_policy()
     server = ThreadingHTTPServer(("127.0.0.1", HTTP), H)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     builds = [a.split("=", 1) for a in sys.argv[1:]]
