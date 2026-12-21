@@ -2,7 +2,7 @@ name: MintLite build
 
 on:
   push:
-    branches: ['mintlite-*']
+    branches: ['main', 'mintlite-*']
     paths:
       - 'project/MintLite/**'
       - '.github/workflows/mintlite.yml'
@@ -80,7 +80,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete "mintlite-v$env:VER" --yes --cleanup-tag 2>$null
+          gh release view "mintlite-v$env:VER" *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "release mintlite-v$env:VER already exists; not overwriting"; "RELEASE_SKIPPED=1" | Out-File -Append -Encoding ascii $env:GITHUB_ENV; exit 0 }
           gh release create "mintlite-v$env:VER" "MintLite-$env:VER.zip" "MintLite-$env:VER.zip.sha256" --title "MintLite $env:VER" --notes-file CHANGELOG.md --target ${{ github.sha }}
           if ($LASTEXITCODE -ne 0) { throw 'release create failed' }
 

@@ -11,3 +11,9 @@
 > ### Links
 > 
 > [公式サイト](https://mintcreate-site.pages.dev) | [公式Discord](https://discord.gg/4V3EQxY6kc)
+
+---
+
+> ### Projects
+>
+> [MintLite](project/MintLite/) — Windows用の軽量ブラウザ(作成にはAIを使用しています)

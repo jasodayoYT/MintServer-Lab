@@ -1,5 +1,7 @@
 # MintLite 2.2.0
 
+> **作成にはAIを使用しています。**
+
 Windows 用の軽量ブラウザ(WebView2 / .NET Framework 4.8)。Google風の見た目、ダークモード、新しいタブに天気・ミニタスク・メモ・クイックアクセス。
 詳しい使い方は USAGE.md、変更点は CHANGELOG.md を見てください。
 
