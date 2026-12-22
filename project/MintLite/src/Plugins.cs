@@ -16,6 +16,15 @@ namespace MintLite
         public string[] matches = new[] { "*://*/*" };
         public string[] js = Array.Empty<string>();
         public string[] css = Array.Empty<string>();
+        // 2.4.0 追加(どれも省略できる。apiVersion を書くと API プラグインになる)
+        public int apiVersion = 0;
+        public string[] permissions = Array.Empty<string>();
+        public PluginSetting[] settings = Array.Empty<PluginSetting>();
+        public string background = "";
+        public int quotaKb = 0;
+        public string author = "";
+        public string license = "";
+        public string icon = "";
     }
 
     public class LoadedPlugin
@@ -25,10 +34,14 @@ namespace MintLite
         public string CombinedCss;
         public string CombinedJs;
         public Regex[] MatchRegexes;
+        public string BackgroundJs;
+        public string Error = "";
+        public bool IsApi { get { return Manifest.apiVersion > 0; } }
     }
 
     static class Plugins
     {
+        public const int ApiVersion = 1;
         public static readonly List<LoadedPlugin> List = new List<LoadedPlugin>();
 
         public static void EnsureDir()
@@ -52,6 +65,12 @@ namespace MintLite
                         if (mf == null) continue;
                         if (string.IsNullOrEmpty(mf.id)) mf.id = Path.GetFileName(dir);
                         if (string.IsNullOrEmpty(mf.name)) mf.name = mf.id;
+                        // API プラグインのIDは保存ファイル名になるので厳しく確認し、重複も拒否する
+                        if (mf.apiVersion > 0 && (!PluginData.IsValidId(mf.id) || next.Exists(x => string.Equals(x.Manifest.id, mf.id, StringComparison.OrdinalIgnoreCase))))
+                        {
+                            PluginData.AddLog(Path.GetFileName(dir), "ERROR", "manifest", "INVALID_ID", "IDが不正か重複しています");
+                            continue;
+                        }
 
                         var regs = new List<Regex>();
                         if (mf.matches != null)
@@ -69,7 +88,11 @@ namespace MintLite
                         if (mf.enabled) LoadContent(lp); // 無効なプラグインは manifest だけを持つ
                         next.Add(lp);
                     }
-                    catch (Exception ex) { Log.Error("plugin-manifest", ex); }
+                    catch (Exception ex)
+                    {
+                        Log.Error("plugin-manifest", ex);
+                        PluginData.AddLog(Path.GetFileName(dir), "ERROR", "manifest", ex.GetType().Name, "manifest.json を読めません");
+                    }
                 }
             }
             catch (Exception ex) { Log.Error("plugins", ex); }
@@ -118,8 +141,10 @@ namespace MintLite
                 long total = 0;
                 p.CombinedCss = ReadFiles(p.Dir, p.Manifest.css, false, ref total);
                 p.CombinedJs = ReadFiles(p.Dir, p.Manifest.js, true, ref total);
+                if (p.IsApi && !string.IsNullOrEmpty(p.Manifest.background))
+                    p.BackgroundJs = ReadFiles(p.Dir, new[] { p.Manifest.background }, true, ref total);
             }
-            catch (Exception ex) { p.CombinedCss = p.CombinedJs = null; Log.Error("plugin-content", ex); }
+            catch (Exception ex) { p.CombinedCss = p.CombinedJs = p.BackgroundJs = null; p.Error = "ファイルを読めません"; Log.Error("plugin-content", ex); }
         }
 
         public static bool Toggle(string id, bool enabled)
@@ -127,11 +152,14 @@ namespace MintLite
             var p = List.Find(x => x.Manifest.id == id);
             if (p == null) return false;
             p.Manifest.enabled = enabled;
-            if (enabled) LoadContent(p); else p.CombinedCss = p.CombinedJs = null;
+            if (enabled) LoadContent(p); else p.CombinedCss = p.CombinedJs = p.BackgroundJs = null;
             try
             {
                 string mfPath = Path.Combine(p.Dir, "manifest.json");
-                File.WriteAllText(mfPath, Store.J.Serialize(p.Manifest), Encoding.UTF8);
+                // enabled だけを書き換え、利用者が書いた他の項目はそのまま残す
+                var raw = (Dictionary<string, object>)Store.J.DeserializeObject(File.ReadAllText(mfPath, Encoding.UTF8));
+                raw["enabled"] = enabled;
+                File.WriteAllText(mfPath, Store.J.Serialize(raw), new UTF8Encoding(false));
                 return true;
             }
             catch { return false; }
@@ -185,6 +213,56 @@ namespace MintLite
             return false;
         }
 
+        public static bool Matches(LoadedPlugin p, string url)
+        {
+            return !string.IsNullOrEmpty(url) && url.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                && !url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase) && IsMatch(p, url);
+        }
+
+        public static void CreateApiSample()
+        {
+            string dir = Path.Combine(Store.PluginsDir, "sample-api-counter");
+            if (Directory.Exists(dir)) { Load(); return; } // 利用者が編集した内容は上書きしない
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "manifest.json"), @"{
+  ""id"": ""sample-api-counter"",
+  ""name"": ""サンプル: 表示回数カウンター(API)"",
+  ""version"": ""1.0.0"",
+  ""description"": ""ページを開いた回数を数えて左下に表示します。設定・保存・background・通知の例です。"",
+  ""apiVersion"": 1,
+  ""enabled"": false,
+  ""matches"": [""*://*/*""],
+  ""js"": [""content.js""],
+  ""background"": ""background.js"",
+  ""permissions"": [""storage"", ""notifications""],
+  ""settings"": [
+    { ""key"": ""show"", ""label"": ""回数を表示する"", ""type"": ""toggle"", ""default"": true },
+    { ""key"": ""every"", ""label"": ""何回ごとに通知するか(0で通知しない)"", ""type"": ""number"", ""default"": 0, ""min"": 0, ""max"": 1000 }
+  ]
+}
+", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(dir, "content.js"), @"mint.runtime.sendMessage({ type: 'visit' }).then(async function (count) {
+  if (!(await mint.settings.get('show'))) return;
+  var box = document.createElement('div');
+  box.textContent = '表示 ' + count + ' 回';
+  box.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:2147483647;background:#222;color:#fff;padding:4px 10px;border-radius:8px;font:12px sans-serif';
+  document.documentElement.appendChild(box);
+  mint.plugin.onUnload(function () { box.remove(); });
+});
+", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(dir, "background.js"), @"mint.runtime.onMessage(async function (message) {
+  if (!message || message.type !== 'visit') return;
+  var data = await mint.storage.local.get('count');
+  var count = (data.count || 0) + 1;
+  await mint.storage.local.set({ count: count });
+  var every = await mint.settings.get('every');
+  if (every > 0 && count % every === 0) await mint.notifications.show({ title: 'カウンター', message: count + ' 回になりました' });
+  return count;
+});
+", new UTF8Encoding(false));
+            Load();
+        }
+
         public static string BuildInjectionScript(string url)
         {
             if (string.IsNullOrEmpty(url) || url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase))
@@ -193,7 +271,7 @@ namespace MintLite
             StringBuilder sb = null;
             foreach (var p in List)
             {
-                if (!IsMatch(p, url)) continue;
+                if (p.IsApi || !IsMatch(p, url)) continue; // API プラグインは隔離ワールドで動かす
                 if (sb == null) sb = new StringBuilder();
                 if (!string.IsNullOrEmpty(p.CombinedCss))
                 {

@@ -403,6 +403,93 @@ def features(exe):
     return checks
 
 
+API_CONTENT = r"""
+(async function(){
+  var out={};
+  async function t(name,fn){try{out[name]=await fn()}catch(e){out[name]='ERR:'+(e.code||e.message)}}
+  var id=(await mint.plugin.getManifest()).id;
+  await t('storage',async function(){await mint.storage.local.set({v:id});return (await mint.storage.local.get('v')).v});
+  if(id==='apia'){
+    await t('setting',async function(){await mint.settings.set('n',99);return await mint.settings.get('n')});
+    await t('current',async function(){var c=await mint.tabs.getCurrent();return typeof c.id+':'+(c.url?'url':'nourl')});
+    await t('noperm',function(){return mint.tabs.query({})});
+    await t('unimpl',function(){return mint.bookmarks.getAll()});
+    await t('msg',function(){return mint.runtime.sendMessage({x:2})});
+  }
+  document.documentElement.setAttribute('data-'+id,JSON.stringify(out));
+})();
+"""
+API_BACKGROUND = "mint.runtime.onMessage(async function(m){await mint.alarms.create('a',{delayInMinutes:0.5});return m.x*21});" \
+    "mint.alarms.onAlarm(async function(){await mint.storage.local.set({alarm:1})});"
+
+
+def api_plugins():
+    reset_profile(block=False)
+    grants = {}
+    for pid, perms in (("apia", ["storage", "alarms"]), ("apib", ["storage"]), ("apinogrant", ["storage"])):
+        d = os.path.join(DATA, "plugins", pid)
+        os.makedirs(d)
+        m = {"id": pid, "name": pid, "apiVersion": 1, "enabled": True, "matches": ["*://*/*"], "js": ["c.js"],
+             "permissions": perms, "settings": [{"key": "n", "type": "number", "default": 1, "min": 0, "max": 10}]}
+        if pid == "apia":
+            m["background"] = "b.js"
+            with open(os.path.join(d, "b.js"), "w") as f:
+                f.write(API_BACKGROUND)
+        with open(os.path.join(d, "manifest.json"), "w") as f:
+            json.dump(m, f)
+        with open(os.path.join(d, "c.js"), "w") as f:
+            f.write(API_CONTENT)
+        if pid != "apinogrant":
+            grants[pid] = perms
+    with open(os.path.join(DATA, "plugin-grants.json"), "w") as f:
+        json.dump(grants, f)
+
+
+def api_checks(exe):
+    checks = []
+    api_plugins()
+    proc, t0 = start(exe)
+    wait_hit("/p?n=1", t0)
+    attr = lambda a: evaluate("/p?n=1", "document.documentElement.getAttribute('data-%s')" % a)
+    a = b = None
+    for _ in range(40):
+        a, b = attr("apia"), attr("apib")
+        if a and b:
+            break
+        time.sleep(0.5)
+    print("INFO api results: %s / %s" % (a, b))
+    a, b = json.loads(a or "{}"), json.loads(b or "{}")
+    checks.append(("api: storage isolated per plugin", a.get("storage") == "apia" and b.get("storage") == "apib"))
+    checks.append(("api: setting is clamped", a.get("setting") == 10))
+    checks.append(("api: getCurrent hides url without permission", a.get("current") == "number:nourl"))
+    checks.append(("api: tabs.query denied without permission", a.get("noperm") == "ERR:PERMISSION_DENIED"))
+    checks.append(("api: unimplemented is reported", a.get("unimpl") == "ERR:NOT_IMPLEMENTED"))
+    checks.append(("api: background answers message", a.get("msg") == 42))
+    checks.append(("api: not approved plugin does not run", attr("apinogrant") is None))
+    seen = evaluate("/p?n=1", "typeof window.mint+','+typeof window.__mintCall+','+typeof window.__mintReply")
+    checks.append(("api: web page cannot see the API", seen == "undefined,undefined,undefined"))
+    time.sleep(40)
+    data = os.path.join(DATA, "plugin-data", "apia.storage.json")
+    checks.append(("api: alarm fires in background", os.path.exists(data) and "alarm" in open(data, encoding="utf-8-sig").read()))
+    stop(proc)
+
+    reset_profile()
+    with open(os.path.join(DATA, "settings.json"), encoding="utf-8") as f:
+        s = json.load(f)
+    s["DevMode"] = True
+    with open(os.path.join(DATA, "settings.json"), "w", encoding="utf-8") as f:
+        json.dump(s, f)
+    proc, t0 = start(exe)
+    wait_hit("/p?n=1", t0)
+    time.sleep(3)
+    open_tab("/p?n=1", "https://mint.local/dev.html")
+    time.sleep(3)
+    n = evaluate("/dev.html", "document.getElementById('main').textContent.length")
+    checks.append(("developer page shows data", (n or 0) > 100))
+    stop(proc)
+    return checks
+
+
 def debug_policy():
     """CI は管理者権限で動くため、環境変数は WebView2 に無視される。端末全体のポリシーで指定する(CI専用)。"""
     key = r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
@@ -439,6 +526,13 @@ def main():
             failed = failed or not ok
     except Exception as ex:
         print("FAIL features: %r" % ex)
+        failed = True
+    try:
+        for name, ok in api_checks(os.path.abspath(builds[-1][1])):
+            print("%s %s" % ("PASS" if ok else "FAIL", name))
+            failed = failed or not ok
+    except Exception as ex:
+        print("FAIL api checks: %r" % ex)
         failed = True
     keys = []
     for label in runs:

@@ -75,6 +75,8 @@
         set('メモリ維持','PCのメモリが少なくなったときに、裏のタブを早めに停止します。標準: 使用率90%以上 / 強力: 75%以上',sel('MemoryKeeper',[['off','オフ'],['standard','標準(推奨)'],['strong','強力']])),
         set('裏で音楽を流しているときは最軽量にする','音が出ていて別の作業中のときは、他のタブを停止し、優先度を下げます',sw('MusicMode'))]),
       sec('エンジン',[
+        set('超軽量モード','予備の描画プロセスを持たず、同じサイトは1つにまとめます(再起動で反映)',sw('LightMode')),
+        set('読み込んだままにするタブの上限','超えた分は古い順にスリープします。0は制限なし。スリープすると入力中の内容は消えます',num('MaxLiveTabs',0,50,'個')),
         set('描画プロセスの上限','小さいほど省メモリ、大きいほど安定(再起動で反映)',num('RendererLimit',1,8,'個')),
         set('ハードウェアアクセラレーション','オフにするとGPU不具合を避けられます(再起動で反映)',sw('HardwareAccel')),
         set('リンクにマウスを乗せて先読み','速くなりますが通信とメモリが増えます',sw('HoverPrefetch'))])]}],
@@ -98,8 +100,16 @@
         set('キャッシュを今すぐ消す','ログイン状態や履歴は消えません',btn('消去','clearCache',null,'danger'))])]}],
     ['plugins','プラグイン',function(){
       var pl=info.plugins||[];
-      var rows=pl.length?pl.map(function(p){var cb=el('input',{type:'checkbox'});cb.checked=!!p.enabled;cb.addEventListener('change',function(){mint.send('togglePlugin',{id:p.id,enabled:cb.checked})});return set(p.name+'  v'+p.version,p.description,el('label',{class:'switch'},[cb,el('span')]))}):[el('div',{class:'set'},[el('div',{class:'lb muted',text:'プラグインはまだありません'})])];
-      return[sec('インストール済み',rows),sec('管理',[set('プラグインを作る','JS/CSSを好きなサイトに差し込めます。サンプルを作って編集できます',[btn('サンプル作成','createSamplePlugin'),btn('フォルダを開く','openPluginsDir'),btn('再読み込み','reloadPlugins')]),set('Chrome拡張(実験的)','拡張機能フォルダを展開して plugins フォルダに置く方式(対応は限定的)',null)])]}],
+      var rows=[],pages=[];
+      pl.forEach(function(p){
+        var cb=el('input',{type:'checkbox'});cb.checked=!!p.enabled&&!p.needsApproval;
+        cb.addEventListener('change',function(){mint.send('togglePlugin',{id:p.id,enabled:cb.checked})});
+        var desc=(p.description||'')+(p.needsApproval?' 【未許可: スイッチを入れると権限を確認します】':'')+(p.error?' 【エラー: '+p.error+'】':'');
+        rows.push(set(p.name+'  v'+p.version,desc,[el('button',{class:'btn small danger',text:'削除',onclick:function(){mint.send('removePlugin',{id:p.id})}}),el('label',{class:'switch'},[cb,el('span')])]));
+        if(p.api&&p.settings&&p.settings.length)pages.push(pluginSettings(p));
+      });
+      if(!rows.length)rows=[el('div',{class:'set'},[el('div',{class:'lb muted',text:'プラグインはまだありません'})])];
+      return[sec('インストール済み',rows)].concat(pages,[sec('管理',[set('プラグインを作る','JS/CSSを好きなサイトに差し込めます。サンプルを作って編集できます',[btn('サンプル作成','createSamplePlugin'),btn('フォルダを開く','openPluginsDir'),btn('再読み込み','reloadPlugins')]),set('Chrome拡張(実験的)','拡張機能フォルダを展開して plugins フォルダに置く方式(対応は限定的)',null),set('プラグイン開発者モード','ログ・権限・検査などの開発者向け画面を使います(Ctrl+Shift+D)',[sw('DevMode',render),S.DevMode?btn('開く','navigate',{query:'https://mint.local/dev.html'}):null])])])}],
     ['update','アップデートと通知',function(){
       var wb=el('input',{type:'text',class:'wide',placeholder:'https://discord.com/api/webhooks/...'});
       return[sec('アプリの更新',[
@@ -133,6 +143,20 @@
     main.appendChild(el('h2',{text:page[1]}));
     page[2]().forEach(function(x){main.appendChild(x)});
     bindWebhook();
+  }
+  function pluginSettings(p){
+    var rows=p.settings.map(function(d){
+      var v=p.values[d.key],c,off=!p.enabled||p.needsApproval;
+      function put(x){p.values[d.key]=x;mint.send('setPluginSetting',{id:p.id,key:d.key,value:x})}
+      if(d.type==='button')c=el('button',{class:'btn small',text:d.label,onclick:function(){mint.send('pluginButton',{id:p.id,key:d.key})}});
+      else if(d.type==='toggle'){var cb=el('input',{type:'checkbox'});cb.checked=!!v;cb.addEventListener('change',function(){put(cb.checked)});c=el('label',{class:'switch'},[cb,el('span')]);if(off)cb.disabled=true}
+      else if(d.type==='select'){c=el('select');(d.options||[]).forEach(function(o){var val=o&&o.value!==undefined?o.value:o;c.appendChild(el('option',{value:val,text:o&&o.label||val}))});c.value=v;c.addEventListener('change',function(){put(c.value)})}
+      else{c=el('input',{type:d.type==='number'?'number':'text',class:d.type==='number'?'num':''});c.value=v==null?'':v;c.addEventListener('change',function(){if(d.type==='number'){var n=parseFloat(c.value);if(isNaN(n))n=d['default']||0;n=Math.max(d.min,Math.min(d.max,n));c.value=n;put(n)}else put(c.value)})}
+      if(off&&d.type!=='toggle')c.disabled=true;
+      return set(d.label||d.key,d.description,c);
+    });
+    rows.push(set('設定を初期値に戻す',null,el('button',{class:'btn small',text:'リセット',onclick:function(){mint.send('resetPluginSettings',{id:p.id})}})));
+    return sec(p.name+' の設定 (v'+p.version+')',rows);
   }
   var defs={search:'https://www.google.com/search?q={0}',newTab:'https://mint.local/newtab.html'};
   function tokenRow(){

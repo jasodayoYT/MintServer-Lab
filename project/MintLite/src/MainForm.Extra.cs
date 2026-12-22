@@ -279,14 +279,14 @@ namespace MintLite
             "ThemeMode","VerticalTabs","ShowBookmarksBar","Search","NewTabMode","NewTabUrl","Home","Restore","HoverPrefetch","MouseGestures",
             "SuggestGoogle","Sleep","SuspendSeconds","SleepMinutes","RendererLimit","HardwareAccel","KeepMediaAlive","Block","CosmeticBlock",
             "StripTracking","TrackingLevel","SavePasswords","AutoFillPasswords","NeverSaveSites","CacheMb","MusicMode","MemoryKeeper","ClearOnExit","ClearWhitelist","AskDownload","DownloadDir","AutoTranslate","TranslateLang",
-            "CheckUpdates"
+            "CheckUpdates","LightMode","MaxLiveTabs","DevMode"
         };
 
         void SaveSettingsFrom(Tab t, Dictionary<string, object> msg)
         {
             var warn = new List<string>();
             bool prevVert = S.VerticalTabs;
-            int pCache = S.CacheMb; int pLimit = S.RendererLimit; bool pHw = S.HardwareAccel, pKeep = S.KeepMediaAlive; string pLang = S.TranslateLang;
+            bool pLight = S.LightMode; int pCache = S.CacheMb; int pLimit = S.RendererLimit; bool pHw = S.HardwareAccel, pKeep = S.KeepMediaAlive; string pLang = S.TranslateLang;
             foreach (var kv in msg)
             {
                 if (!SettingKeys.Contains(kv.Key)) continue;
@@ -327,7 +327,9 @@ namespace MintLite
             ApplyTheme();
             ApplyBlockAll();
             UpdateMusicMode();
-            bool restart = pCache != S.CacheMb || pLimit != S.RendererLimit || pHw != S.HardwareAccel || pKeep != S.KeepMediaAlive || pLang != S.TranslateLang;
+            SchedulePower();
+            EnforceTabLimit();
+            bool restart = pLight != S.LightMode || pCache != S.CacheMb || pLimit != S.RendererLimit || pHw != S.HardwareAccel || pKeep != S.KeepMediaAlive || pLang != S.TranslateLang;
             try { if (t.Web != null) t.Web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "saved", warnings = warn, restart = restart, isDark = theme.IsDark })); } catch { }
         }
 
