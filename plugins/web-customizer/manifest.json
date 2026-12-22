@@ -1,0 +1,22 @@
+{
+  "id": "web-customizer",
+  "name": "WebCustomizer",
+  "version": "1.0.0",
+  "description": "ドメインごとにWebページの色・文字・レイアウトを調整します。",
+  "apiVersion": 1,
+  "enabled": false,
+  "matches": ["*://*/*"],
+  "js": ["content.js"],
+  "permissions": ["storage"],
+  "settings": [
+    { "key": "onlyDomains", "label": "適用するドメイン（カンマ区切り・空欄は全サイト）", "type": "text", "default": "" },
+    { "key": "darkMode", "label": "ダーク表示", "type": "toggle", "default": false },
+    { "key": "fontSize", "label": "文字サイズ（%）", "type": "number", "default": 100, "min": 75, "max": 150 },
+    { "key": "lineHeight", "label": "行間", "type": "number", "default": 1.5, "min": 1, "max": 2.5 },
+    { "key": "hideCookieBanners", "label": "Cookie同意バナーを非表示", "type": "toggle", "default": false },
+    { "key": "normalizeHeaders", "label": "固定ヘッダーを通常位置に戻す", "type": "toggle", "default": false },
+    { "key": "customCss", "label": "追加CSS（最大2000文字）", "type": "text", "default": "" }
+  ],
+  "author": "MintLite Plugin Community",
+  "license": "MIT"
+}
