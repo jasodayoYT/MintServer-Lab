@@ -1,0 +1,22 @@
+{
+  "id": "focus-timer",
+  "name": "FocusTimer",
+  "version": "1.0.0",
+  "description": "集中時間と休憩時間を管理するポモドーロタイマーです。",
+  "apiVersion": 1,
+  "enabled": false,
+  "matches": ["*://*/*"],
+  "js": [],
+  "permissions": ["storage", "alarms", "notifications"],
+  "background": "background.js",
+  "settings": [
+    { "key": "focusMinutes", "label": "集中時間（分）", "type": "number", "default": 25, "min": 1, "max": 180 },
+    { "key": "breakMinutes", "label": "休憩時間（分）", "type": "number", "default": 5, "min": 1, "max": 60 },
+    { "key": "autoStartBreak", "label": "集中終了後に休憩を自動開始", "type": "toggle", "default": true },
+    { "key": "startFocus", "label": "集中タイマーを開始", "type": "button" },
+    { "key": "startBreak", "label": "休憩タイマーを開始", "type": "button" },
+    { "key": "stopTimer", "label": "タイマーを停止", "type": "button" }
+  ],
+  "author": "MintLite Plugin Community",
+  "license": "MIT"
+}
