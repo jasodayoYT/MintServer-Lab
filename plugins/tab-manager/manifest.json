@@ -1,0 +1,19 @@
+{
+  "id": "tab-manager",
+  "name": "TabManager",
+  "version": "1.0.0",
+  "description": "重複タブとタブ数を検出して通知します。",
+  "apiVersion": 1,
+  "enabled": false,
+  "matches": ["*://*/*"],
+  "js": [],
+  "permissions": ["tabs", "notifications"],
+  "background": "background.js",
+  "settings": [
+    { "key": "notifyDuplicates", "label": "同じURLの重複タブを通知", "type": "toggle", "default": true },
+    { "key": "tabWarningThreshold", "label": "タブ数の警告しきい値（0で無効）", "type": "number", "default": 20, "min": 0, "max": 50 },
+    { "key": "scanNow", "label": "今すぐタブをスキャン", "type": "button" }
+  ],
+  "author": "MintLite Plugin Community",
+  "license": "MIT"
+}
