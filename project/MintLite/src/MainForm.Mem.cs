@@ -190,7 +190,7 @@ namespace MintLite
             if (memTimer != null)
             {
                 // メモリ監視は、止める対象(裏のタブ)がある時だけ動かす
-                bool need = hasBackground && (S.MemoryKeeper != "off" || S.MusicMode);
+                bool need = hasBackground && (S.MemoryKeeper != "off" || S.MusicMode || S.MemoryTargetMb > 0);
                 if (need != memTimer.Enabled) memTimer.Enabled = need;
             }
         }
@@ -225,6 +225,7 @@ namespace MintLite
         {
             if (closing) return;
             UpdateMusicMode();
+            Fire(KeepMemoryTargetAsync());
             if (S.MemoryKeeper == "off" || (DateTime.Now - lastPressure).TotalSeconds < 60) return;
             if (MemoryLoadPercent() < (S.MemoryKeeper == "strong" ? 75 : 90)) return;
             lastPressure = DateTime.Now;
@@ -308,7 +309,7 @@ namespace MintLite
         }
 
         /// <summary>ワーキングセットの合計(プロセス間の共有分は重複して数える)</summary>
-        int GetTotalMemoryMb() { MeasureMemory(); return memWs; }
+        int GetTotalMemoryMb() { return TaskManagerMemoryMb(); }
 
         /// <summary>「未使用メモリを解放」ボタン専用。自動では呼ばない。</summary>
         void TrimWorkingSets()
@@ -364,7 +365,7 @@ namespace MintLite
         {
             closing = true;
             try { if (clipText != null && Clipboard.ContainsText() && Clipboard.GetText() == clipText) Clipboard.Clear(); } catch { }
-            foreach (var tm in new[] { powerTimer, memTimer, notifyTimer, dlTimer, zoomTimer, sugTimer, clipTimer })
+            foreach (var tm in new[] { powerTimer, memTimer, notifyTimer, dlTimer, progressTimer, zoomTimer, sugTimer, clipTimer })
                 if (tm != null) { tm.Stop(); tm.Dispose(); }
             Activated -= OnActivationChanged; Deactivate -= OnActivationChanged; Resize -= OnWindowResize;
             ClosePluginHost();

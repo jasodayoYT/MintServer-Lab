@@ -159,15 +159,15 @@ namespace MintLite
     class BookmarkBar : Control
     {
         public List<Bookmark> Items = new List<Bookmark>();
-        public event Action<string> Navigate;
+        public event Action<string> Navigate, OpenInNewTab;
         readonly List<Rectangle> rects = new List<Rectangle>();
         int hover = -1;
 
         public BookmarkBar()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            Height = 34; Dock = DockStyle.Top; BackColor = Color.White;
-            Font = AppFonts.UI(8.5f);
+            Height = 38; Dock = DockStyle.Top; BackColor = Color.White;
+            Font = AppFonts.UI(9f);
             Visible = false;
         }
 
@@ -203,6 +203,9 @@ namespace MintLite
         protected override void OnMouseLeave(EventArgs e) { hover = -1; Cursor = Cursors.Default; Invalidate(); base.OnMouseLeave(e); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
+            if (e.Button == MouseButtons.Middle)
+                for (int i = 0; i < rects.Count; i++)
+                    if (rects[i].Contains(e.Location) && i < Items.Count) { if (OpenInNewTab != null) OpenInNewTab(Items[i].Url); return; }
             if (e.Button == MouseButtons.Left)
                 for (int i = 0; i < rects.Count; i++)
                     if (rects[i].Contains(e.Location) && i < Items.Count) { if (Navigate != null) Navigate(Items[i].Url); return; }

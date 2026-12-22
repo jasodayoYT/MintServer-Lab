@@ -66,7 +66,9 @@
       sec(null,[set('広告・トラッカーをブロック','ブロックリスト '+(info.blockCount||0)+' 件を使用中',sw('Block')),set('ページ内の広告枠も隠す','ブロックされなかった広告の枠を非表示にします',sw('CosmeticBlock'))]),
       sec('ブロックリスト',[set('自分のブロックリスト','blocklist.txt をメモ帳で編集できます',[btn('編集','openBlocklist'),btn('再読み込み','reloadBlocker')])])]}],
     ['perf','パフォーマンス',function(){return[
-      sec('メモリ',[set('いまの使用メモリ','MintLite全体(WebView2を含む)',[el('b',{text:(info.memMb||0)+' MB'}),btn('未使用メモリを解放','trimMemory')])]),
+      sec('メモリ',[set('メモリの目標','超えると、古い裏のタブから眠らせます(固定・再生中・入力中は残す)。表示中の動画やページは止めないため、目標を超えることもあります。0で無効',num('MemoryTargetMb',0,8000,'MB')),
+        set('YouTube の画質の上限','標準は制限なし(4Kも選べます)。上限を付けるとメモリと通信が減ります(ページを開き直すと反映)',sel('VideoQuality',[['auto','制限しない(標準)'],['1080','1080p'],['720','720p'],['480','480p(最も軽い)']])),
+        set('いまの使用メモリ','タスクマネージャーの「メモリ」に近い値',[el('b',{text:(info.memMb||0)+' MB'}),btn('未使用メモリを解放','trimMemory')])]),
       sec('バックグラウンドのタブ',[
         set('使っていないタブを一時停止','CPUを使わない状態にします',num('SuspendSeconds',5,3600,'秒後')),
         set('さらに放置したタブをスリープ','タブのメモリを解放します(選ぶと再読み込み)',[sw('Sleep'),num('SleepMinutes',1,720,'分後')]),

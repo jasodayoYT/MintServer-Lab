@@ -76,16 +76,16 @@ jobs:
           "$h  MintLite-$env:VER.zip" | Out-File -Encoding ascii "MintLite-$env:VER.zip.sha256"
           Get-Content "MintLite-$env:VER.zip.sha256"
 
-      - name: Test and benchmark on Windows (2.3.1 release vs this build)
+      - name: Test and benchmark on Windows (2.4.0 release vs this build)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONUTF8: '1'
         run: |
-          pip install --quiet psutil websocket-client
-          gh release download mintlite-v2.3.1 --pattern 'MintLite-2.3.1.zip' --dir "$env:RUNNER_TEMP/old"
-          Expand-Archive "$env:RUNNER_TEMP/old/MintLite-2.3.1.zip" "$env:RUNNER_TEMP/old/x"
-          python tests/e2e.py "2.3.1=$env:RUNNER_TEMP/old/x/MintLite/MintLite.exe" "$env:VER=out/MintLite.exe"
+          pip install --quiet psutil websocket-client pillow
+          gh release download mintlite-v2.4.0 --pattern 'MintLite-2.4.0.zip' --dir "$env:RUNNER_TEMP/old"
+          Expand-Archive "$env:RUNNER_TEMP/old/MintLite-2.4.0.zip" "$env:RUNNER_TEMP/old/x"
+          python tests/e2e.py "2.4.0=$env:RUNNER_TEMP/old/x/MintLite/MintLite.exe" "$env:VER=out/MintLite.exe"
 
       - name: Upload build and results
         if: always()

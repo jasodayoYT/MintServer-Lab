@@ -279,7 +279,7 @@ namespace MintLite
             "ThemeMode","VerticalTabs","ShowBookmarksBar","Search","NewTabMode","NewTabUrl","Home","Restore","HoverPrefetch","MouseGestures",
             "SuggestGoogle","Sleep","SuspendSeconds","SleepMinutes","RendererLimit","HardwareAccel","KeepMediaAlive","Block","CosmeticBlock",
             "StripTracking","TrackingLevel","SavePasswords","AutoFillPasswords","NeverSaveSites","CacheMb","MusicMode","MemoryKeeper","ClearOnExit","ClearWhitelist","AskDownload","DownloadDir","AutoTranslate","TranslateLang",
-            "CheckUpdates","LightMode","MaxLiveTabs","DevMode"
+            "CheckUpdates","LightMode","MemoryTargetMb","VideoQuality","MaxLiveTabs","DevMode"
         };
 
         void SaveSettingsFrom(Tab t, Dictionary<string, object> msg)
