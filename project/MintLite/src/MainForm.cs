@@ -14,6 +14,8 @@ namespace MintLite
 {
     class Tab
     {
+        static int lastId;
+        public readonly int Id = ++lastId;
         public Panel Host;
         public CoreWebView2Controller Ctl;
         public CoreWebView2 Web;
@@ -185,12 +187,10 @@ namespace MintLite
             bar.MaximizeWin += () => WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
             bar.CloseWin += () => Close();
 
-            powerTimer.Interval = 20000;
-            powerTimer.Tick += (s, e) => Fire(PowerTickAsync());
-            powerTimer.Start();
+            powerTimer.Tick += (s, e) => { powerTimer.Stop(); Fire(PowerTickAsync()); };
 
             Load += (s, e) => { InitMem(); Fire(InitAsync()); };
-            FormClosing += (s, e) => { SaveAll(); closing = true; };
+            FormClosing += (s, e) => { Emit("events.onBeforeClose", null); SaveAll(); closing = true; };
         }
 
         static async void Fire(Task t) { try { await t; } catch (Exception ex) { Log.Error("task", ex); } }
@@ -319,7 +319,9 @@ namespace MintLite
                     " --disable-speech-api" +
                     " --autoplay-policy=user-gesture-required" +
                     " --enable-features=UseEcoQoSForBackgroundProcess" +
-                    " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate";
+                    " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate" + (S.LightMode ? ",SpareRendererForSitePerProcess" : "");
+                // 超軽量モード: 予備の描画プロセスを持たず、同じサイトは1プロセスにまとめ、JSエンジンはサイズ優先にする
+                if (S.LightMode) args += " --process-per-site --js-flags=--optimize-for-size";
                 if (!S.HardwareAccel) args += " --disable-gpu";
 
                 var opts = new CoreWebView2EnvironmentOptions(args, S.TranslateLang);
@@ -337,6 +339,10 @@ namespace MintLite
                     var t = AddTab(Resolve(startUrl), null, true);
                     await SelectTabAsync(t);
                 }
+
+                LoadAlarms();
+                ScheduleAlarms();
+                if (NeedsBackground()) Fire(Task.Delay(1500).ContinueWith(_ => { if (!closing && IsHandleCreated) BeginInvoke((Action)(() => Fire(EnsureBackgroundAsync()))); }));
 
                 if (S.CheckUpdates)
                     Fire(CheckGitHubUpdateAsync(false, null));
@@ -368,6 +374,7 @@ namespace MintLite
             int idx = afterCurrent && cur != null ? tabs.IndexOf(cur) + 1 : tabs.Count;
             tabs.Insert(idx, t);
             RefreshBar();
+            Emit("events.onTabCreated", null, t);
             return t;
         }
 
@@ -385,7 +392,11 @@ namespace MintLite
             if (t == null || t.Closed) return;
             foreach (var x in tabs) x.Host.Visible = (x == t);
             if (cur != null && cur != t && cur.Ctl != null) cur.Ctl.IsVisible = false;
+            if (cur != t && cur != null && !cur.Closed) Emit("events.onVisibilityChanged", new { visible = false }, cur);
+            bool changedTab = cur != t;
+            if (changedTab && cur != null) cur.Last = DateTime.Now; // 裏に回った時刻から数える
             cur = t; t.Last = DateTime.Now;
+            if (changedTab) Emit("events.onVisibilityChanged", new { visible = true }, t);
             RefreshBar(); UpdateAddr(true); UpdateShield(); UpdateTransBtn();
             await EnsureAsync(t);
             if (cur == t && t.Ctl != null)
@@ -393,6 +404,7 @@ namespace MintLite
                 if (WindowState != FormWindowState.Minimized) ShowTab(t);
                 if (!addr.Focused) { try { t.Ctl.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); } catch { } }
                 htmlFs = t.Web.ContainsFullScreenElement; UpdateFs();
+                EnforceTabLimit();
             }
         }
 
@@ -441,12 +453,13 @@ namespace MintLite
                     t.Translated = false;
                     if (t == cur) { UpdateAddr(false); UpdateTransBtn(); }
                     NotifyTasks();
+                    Emit("events.onUrlChanged", new { url = t.Url }, t);
                 };
 
                 w.DocumentTitleChanged += (s, e) =>
                 {
                     string nt = string.IsNullOrEmpty(w.DocumentTitle) ? "新しいタブ" : w.DocumentTitle;
-                    if (t.Title != nt) { t.Title = nt; RefreshBar(); }
+                    if (t.Title != nt) { t.Title = nt; RefreshBar(); Emit("events.onTabUpdated", new { change = "title" }, t); }
                 };
 
                 w.NavigationStarting += (s, e) =>
@@ -460,6 +473,7 @@ namespace MintLite
                     t.Busy = true; t.Blocked = 0; t.Translated = false;
                     t.HostName = Blocker.ExtractHost(e.Uri);
                     if (t == cur) { UpdateShield(); UpdateTransBtn(); reload.Text = "×"; reload.Glyph = "\uE711"; }
+                    Emit("events.onNavigation", new { url = e.Uri }, t);
                 };
 
                 w.DOMContentLoaded += async (s, e) =>
@@ -469,6 +483,7 @@ namespace MintLite
                     {
                         try { await w.ExecuteScriptAsync(pScript); } catch { }
                     }
+                    await InjectApiPluginsAsync(t);
                 };
 
                 w.NavigationCompleted += async (s, e) =>
@@ -476,6 +491,7 @@ namespace MintLite
                     t.Busy = false;
                     if (t == cur) { reload.Text = "↻"; reload.Glyph = "\uE72C"; UpdateNav(); UpdateShield(); }
                     RecordHistory(t.Title, t.Url);
+                    Emit("events.onTabUpdated", new { change = "loaded" }, t);
 
                     if (S.AutoTranslate && e.IsSuccess &&
                         t.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase) &&
@@ -512,7 +528,7 @@ namespace MintLite
                 w.WindowCloseRequested += (s, e) => CloseTab(t);
                 w.ContainsFullScreenElementChanged += (s, e) => { if (t == cur) { htmlFs = w.ContainsFullScreenElement; UpdateFs(); } };
                 // 鳴り始め・鳴り終わりのどちらでも猶予を延ばす(曲間やバッファ中に止めないため)
-                w.IsDocumentPlayingAudioChanged += (s, e) => { t.AudibleUntil = DateTime.Now.AddMinutes(3); RefreshBar(); UpdateMusicMode(); };
+                w.IsDocumentPlayingAudioChanged += (s, e) => { t.AudibleUntil = DateTime.Now.AddMinutes(3); RefreshBar(); UpdateMusicMode(); Emit("events.onTabUpdated", new { change = "audio" }, t); };
                 w.FrameNavigationStarting += (s, e) =>
                 {
                     if (S.Block && t.Url.IndexOf("mint.local", StringComparison.OrdinalIgnoreCase) < 0 && Blocker.IsBlocked(e.Uri, t.HostName)) { e.Cancel = true; t.Blocked++; totalBlocked++; }
@@ -703,10 +719,8 @@ namespace MintLite
                 else if (cmd == "checkUpdateNow") { Fire(CheckGitHubUpdateAsync(true, t.Web)); }
                 else if (cmd == "openBlocklist") { Blocker.EnsureUserFile(); OpenData("blocklist.txt", ""); }
                 else if (cmd == "reloadBlocker") { Blocker.Load(); SendSettingsToWeb(t.Web); t.Web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "toast", text = "再読み込み完了 (" + Blocker.Count + "件)" })); }
-                else if (cmd == "togglePlugin") { Plugins.Toggle(Convert.ToString(msg["id"]), Convert.ToBoolean(msg["enabled"])); }
-                else if (cmd == "createSamplePlugin") { Plugins.CreateSamplePlugin(); SendSettingsToWeb(t.Web); }
+                else if (HandlePluginMessage(t, cmd, msg)) { }
                 else if (cmd == "openPluginsDir") { Plugins.EnsureDir(); Process.Start("explorer.exe", Store.PluginsDir); }
-                else if (cmd == "reloadPlugins") { Plugins.Load(); SendSettingsToWeb(t.Web); }
                 else if (cmd == "editPage") { string full = Path.Combine(Store.PagesDir, Path.GetFileName(Convert.ToString(msg["page"]))); if (File.Exists(full)) Process.Start("notepad.exe", "\"" + full + "\""); }
                 else if (cmd == "clearData") ClearBrowsingDataAsync(t.Web);
                 else if (cmd == "getHistory") t.Web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "historyData", items = HIST }));
@@ -802,7 +816,7 @@ namespace MintLite
 
         void SendSettingsToWeb(CoreWebView2 web)
         {
-            var plist = Plugins.List.Select(p => new { id = p.Manifest.id, name = p.Manifest.name, version = p.Manifest.version, description = p.Manifest.description, enabled = p.Manifest.enabled }).ToList();
+            var plist = PluginList(false);
             var sd = Store.J.Deserialize<Dictionary<string, object>>(Store.J.Serialize(S));
             sd.Remove("DiscordWebhook"); sd.Remove("GitHubToken"); sd.Remove("Tabs");
             web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "settingsData", settings = sd, webhookSet = !string.IsNullOrEmpty(S.DiscordWebhook), tokenSet = !string.IsNullOrEmpty(S.GitHubToken), version = UpdateChecker.CurrentVersion, isDark = theme.IsDark, blockCount = Blocker.Count, memMb = GetTotalMemoryMb(), plugins = plist, permissions = PERMS, defaults = new { search = Settings.DefaultSearch, newTab = Settings.DefaultNewTab } }));
@@ -814,6 +828,7 @@ namespace MintLite
             if (!string.IsNullOrEmpty(t.Url) && !t.Url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase))
                 closed.Push(t.Url);
             int i = tabs.IndexOf(t);
+            Emit("events.onTabRemoved", null, t);
             t.Closed = true;
             tabs.Remove(t);
             content.Controls.Remove(t.Host);
@@ -895,6 +910,7 @@ namespace MintLite
             bar.Active = cur == null ? 0 : tabs.IndexOf(cur);
             bar.Invalidate();
             NotifyTasks();
+            SchedulePower();
             Text = (cur == null ? "" : cur.Title + " - ") + (inPrivate ? "MintLite (シークレット)" : "MintLite");
         }
 
@@ -1033,6 +1049,7 @@ namespace MintLite
         {
             // ProcessCmdKey から渡されるキー情報を優先し、OS側の状態取得タイミングに依存しない。
             bool ctrl = (modifiers & Keys.Control) != 0, shift = (modifiers & Keys.Shift) != 0, alt = (modifiers & Keys.Alt) != 0;
+            if (ctrl && shift && k == Keys.D && S.DevMode) { OpenDevPage(); return true; }
             if (ctrl && k == Keys.T)
             {
                 if (shift && closed.Count > 0) { var t = AddTab(closed.Pop(), null, true); Fire(SelectTabAsync(t)); }

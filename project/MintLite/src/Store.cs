@@ -40,6 +40,9 @@ namespace MintLite
         public int SuspendSeconds = 30;
         public int SleepMinutes = 15;
         public int RendererLimit = 2;
+        public bool LightMode = true;        // 超軽量モード(予備プロセスなし・JSはサイズ優先)
+        public int MaxLiveTabs = 0;          // 読み込んだままにするタブの上限(0=制限なし)
+        public bool DevMode = false;         // プラグイン開発者モード
         public bool HardwareAccel = true;
         public bool KeepMediaAlive = true;   // 音が出ているタブ・再生中の動画はスリープ/停止しない
         public bool AutoTranslate = false;
@@ -232,7 +235,10 @@ namespace MintLite
             {
                 Directory.CreateDirectory(Dir);
                 string p = Path.Combine(Dir, name), t = p + ".tmp";
-                File.WriteAllText(t, J.Serialize(o), Encoding.UTF8);
+                string body = J.Serialize(o);
+                // 同じ内容は書き直さない(ディスク書き込みを減らす)
+                if (File.Exists(p) && new FileInfo(p).Length == Encoding.UTF8.GetByteCount(body) + 3 && File.ReadAllText(p, Encoding.UTF8) == body) return;
+                File.WriteAllText(t, body, Encoding.UTF8);
                 if (File.Exists(p)) File.Replace(t, p, null); else File.Move(t, p);
             }
             catch (Exception ex) { Log.Error("save " + name, ex); }

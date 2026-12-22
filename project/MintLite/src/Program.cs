@@ -94,6 +94,23 @@ namespace MintLite
                 Check("plugin path inside", Plugins.SafePath(dir, "a/b.js") != null);
                 Check("plugin path ../ rejected", Plugins.SafePath(dir, "../x.js") == null && Plugins.SafePath(dir, "a/../../x.js") == null);
                 Check("plugin path absolute rejected", Plugins.SafePath(dir, "C:/x.js") == null && Plugins.SafePath(dir, "/x.js") == null);
+                // プラグインのデータ分離・容量・権限・ログの秘匿
+                PluginData.DeleteData("selftest-a"); PluginData.DeleteData("selftest-b");
+                PluginData.StorageSet("selftest-a", new System.Collections.Generic.Dictionary<string, object> { { "k", "v" } }, 1);
+                var other = (System.Collections.Generic.Dictionary<string, object>)PluginData.StorageGet("selftest-b", null);
+                Check("plugin storage isolated", other.Count == 0 && PluginData.StorageBytes("selftest-a") > 0);
+                bool quota = false;
+                try { PluginData.StorageSet("selftest-a", new System.Collections.Generic.Dictionary<string, object> { { "big", new string('x', 4000) } }, 1); }
+                catch (PluginError ex) { quota = ex.Code == "QUOTA_EXCEEDED"; }
+                Check("plugin storage quota", quota);
+                Check("plugin id rejects path", !PluginData.IsValidId("../x") && !PluginData.IsValidId("a\\b") && !PluginData.IsValidId("..") && PluginData.IsValidId("my.plugin-1"));
+                var schema = new[] { new PluginSetting { key = "n", type = "number", @default = 5, min = 1, max = 10 } };
+                PluginData.SetSetting("selftest-a", schema, "n", 99);
+                Check("plugin setting clamped", System.Convert.ToDouble(PluginData.Settings("selftest-a", schema)["n"]) == 10);
+                Check("plugin permission not granted by default", PluginData.Granted("selftest-b").Count == 0 && !PluginData.HasGrantRecord("selftest-b"));
+                string red = PluginData.Redact("GET https://a.example/x?token=abc token: abcdef Cookie=zzz");
+                Check("plugin log redacted", red.IndexOf("abc") < 0 && red.IndexOf("zzz") < 0 && red.IndexOf("http") < 0);
+                PluginData.DeleteData("selftest-a");
                 Blocker.Load();
                 for (int i = 0; i < 2; i++) // 2回目はキャッシュからの判定
                 {

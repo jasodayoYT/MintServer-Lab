@@ -36,7 +36,7 @@ namespace MintLite
             if (memTimer != null) return;
             memTimer = new Timer { Interval = 30000 };
             memTimer.Tick += (s, e) => MemTick();
-            memTimer.Start();
+            SchedulePower();
             Activated += OnActivationChanged;
             Deactivate += OnActivationChanged;
             Resize += OnWindowResize;
@@ -51,6 +51,8 @@ namespace MintLite
             lastWindowState = WindowState;
             SyncVisibility();
             UpdateMusicMode();
+            Emit("events.onWindowStateChanged", new { state = WindowState == FormWindowState.Minimized ? "minimized" : WindowState == FormWindowState.Maximized ? "maximized" : "normal" });
+            Emit(WindowState == FormWindowState.Minimized ? "runtime.onSuspend" : "runtime.onResume", null);
         }
 
         static void CleanupJunk()
@@ -135,6 +137,7 @@ namespace MintLite
         {
             CancelTranslation(t);
             var c = t.Ctl;
+            ForgetWorlds(t.Web);
             t.Ctl = null; t.Web = null; t.Suspended = false; t.Filtered = false; t.CosmeticId = null; t.Busy = false;
             if (c != null) { try { c.Close(); } catch (Exception ex) { Log.Error("close-webview", ex); } }
         }
@@ -159,7 +162,51 @@ namespace MintLite
                 }
                 if (changed) RefreshBar();
             }
-            finally { powerBusy = false; }
+            finally { powerBusy = false; SchedulePower(); }
+        }
+
+        /// <summary>
+        /// 一定間隔で全タブを調べる代わりに、次に何かすべき時刻まで眠る。対象がなければタイマーは止める。
+        /// </summary>
+        void SchedulePower()
+        {
+            if (closing || powerBusy) return;
+            var now = DateTime.Now;
+            double next = double.MaxValue;
+            bool hasBackground = false;
+            foreach (var t in tabs)
+            {
+                if (t == cur) { t.Last = now; continue; }
+                if (t.Closed || t.Ctl == null) continue;
+                hasBackground = true;
+                double due = double.MaxValue;
+                if (!t.Suspended) due = S.SuspendSeconds - (now - t.Last).TotalSeconds;
+                else if (S.Sleep && !t.Pinned) due = S.SleepMinutes * 60 - (now - t.Last).TotalSeconds;
+                if (due <= 0 && (MediaRecent(t) || t.Busy || now < t.RetrySuspendAt)) due = 60; // 今は止められないので後でもう一度
+                next = Math.Min(next, due);
+            }
+            powerTimer.Stop();
+            if (next < double.MaxValue) { powerTimer.Interval = (int)(Math.Max(1, Math.Min(3600, next + 0.5)) * 1000); powerTimer.Start(); }
+            if (memTimer != null)
+            {
+                // メモリ監視は、止める対象(裏のタブ)がある時だけ動かす
+                bool need = hasBackground && (S.MemoryKeeper != "off" || S.MusicMode);
+                if (need != memTimer.Enabled) memTimer.Enabled = need;
+            }
+        }
+
+        /// <summary>「読み込んだままのタブの上限」を超えた分は、古いものからスリープする(既定はオフ)</summary>
+        void EnforceTabLimit()
+        {
+            if (S.MaxLiveTabs <= 0 || closing) return;
+            var live = tabs.Where(t => t != cur && t.Ctl != null).OrderByDescending(t => t.Last).ToList();
+            bool changed = false;
+            foreach (var t in live.Skip(Math.Max(0, S.MaxLiveTabs - 1)))
+            {
+                if (t.Pinned || t.Busy || t.Creating || t.Suspending || MediaRecent(t)) continue;
+                DisposeWebView(t); changed = true;
+            }
+            if (changed) RefreshBar();
         }
 
         // ---------------------------------------------------------- OSのメモリが少ないときだけの対応
@@ -320,6 +367,7 @@ namespace MintLite
             foreach (var tm in new[] { powerTimer, memTimer, notifyTimer, dlTimer, zoomTimer, sugTimer, clipTimer })
                 if (tm != null) { tm.Stop(); tm.Dispose(); }
             Activated -= OnActivationChanged; Deactivate -= OnActivationChanged; Resize -= OnWindowResize;
+            ClosePluginHost();
             foreach (var t in tabs)
             {
                 CancelTranslation(t);
