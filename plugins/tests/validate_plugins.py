@@ -29,7 +29,8 @@ for folder_name in sorted(EXPECTED):
     assert len(keys) == len(set(keys)), f"{folder_name}: duplicate setting key"
     for item in settings:
         assert item["type"] in VALID_SETTING_TYPES, f"{folder_name}: invalid setting type"
-        assert "default" in item, f"{folder_name}: missing setting default"
+        if item["type"] != "button":
+            assert "default" in item, f"{folder_name}: missing setting default"
         if item["type"] == "select":
             choices = [option["value"] for option in item.get("options", [])]
             assert choices and item["default"] in choices, f"{folder_name}: invalid select options"
