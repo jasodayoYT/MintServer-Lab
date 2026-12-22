@@ -340,7 +340,7 @@ namespace MintLite
                     " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate" + (S.LightMode ? ",SpareRendererForSitePerProcess" : "");
                 // 超軽量モード: 予備の描画プロセスを持たず、同じサイトは1プロセスにまとめ、JSエンジンはサイズ優先にする
                 if (S.LightMode) args += " --process-per-site --js-flags=--optimize-for-size"
-                    + " --mse-video-buffer-size-limit-mb=48 --mse-audio-buffer-size-limit-mb=6"; // 先読みする動画データの上限
+                    + " --mse-video-buffer-size-limit-mb=96 --mse-audio-buffer-size-limit-mb=6"; // 先読みする動画データの上限
                 if (!S.HardwareAccel) args += " --disable-gpu";
 
                 var opts = new CoreWebView2EnvironmentOptions(args, S.TranslateLang);
