@@ -1,0 +1,21 @@
+{
+  "id": "youtube-playback-assistant",
+  "name": "YouTube再生サポート",
+  "version": "1.0.0",
+  "description": "スキップ可能な広告、視聴継続確認、再生時間による自動停止を補助します。",
+  "apiVersion": 1,
+  "enabled": false,
+  "matches": [
+    "https://www.youtube.com/*",
+    "https://youtube.com/*"
+  ],
+  "js": ["content.js"],
+  "permissions": [],
+  "settings": [
+    { "key": "skipAds", "label": "スキップ可能な広告を自動スキップ", "type": "toggle", "default": true },
+    { "key": "autoContinue", "label": "視聴継続確認を自動で承認", "type": "toggle", "default": true },
+    { "key": "autoStopMinutes", "label": "自動停止までの再生時間（分・0で無効）", "type": "number", "default": 0, "min": 0, "max": 360 }
+  ],
+  "author": "MintLite Plugin Community",
+  "license": "MIT"
+}
