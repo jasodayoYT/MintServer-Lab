@@ -27,7 +27,10 @@ var m={
  notifications:ns({show:f('notifications.show'),update:f('notifications.update'),clear:f('notifications.clear'),onClicked:ev('notifications.onClicked')},'notifications'),
  permissions:ns({contains:f('permissions.contains')},'permissions'),
  debug:ns({log:function(x){return call('debug.log',['info',String(x)])},warn:function(x){return call('debug.log',['warn',String(x)])},error:function(x){return call('debug.log',['error',String(x)])},getLogs:f('debug.getLogs'),clearLogs:f('debug.clearLogs')},'debug'),
- plugin:ns({getManifest:f('plugin.getManifest'),getVersion:f('plugin.getVersion'),onUnload:ev('plugin.onUnload'),onLoad:function(fn){setTimeout(fn,0)}},'plugin')
+ plugin:ns({getManifest:f('plugin.getManifest'),getVersion:f('plugin.getVersion'),onUnload:ev('plugin.onUnload'),onLoad:function(fn){setTimeout(fn,0)}},'plugin'),
+ // 未実装 namespace も Proxy として公開し、呼び出し時に code=NOT_IMPLEMENTED を返す。
+ ui:ns({},'ui'), media:ns({},'media'), contextMenus:ns({},'contextMenus'), commands:ns({},'commands'),
+ network:ns({},'network'), downloads:ns({},'downloads'), bookmarks:ns({},'bookmarks'), history:ns({},'history')
 };
 ['onTabCreated','onTabUpdated','onTabRemoved','onNavigation','onPageReady','onUrlChanged','onVisibilityChanged','onWindowStateChanged','onBeforeClose'].forEach(function(n){m.events[n]=ev('events.'+n)});
 globalThis.mint=ns(m,'');
