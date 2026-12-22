@@ -1,0 +1,52 @@
+name: Validate MintLite utility plugins
+
+on:
+  push:
+    paths:
+      - "plugins/**"
+      - ".github/workflows/mintlite-utility-plugins.yml"
+  pull_request:
+    paths:
+      - "plugins/**"
+      - ".github/workflows/mintlite-utility-plugins.yml"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate all plugin manifests and files
+        run: python plugins/tests/validate_plugins.py
+      - name: Check JavaScript syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          find plugins/tab-manager plugins/focus-timer plugins/web-customizer plugins/translate-assistant -name '*.js' -print0 | while IFS= read -r -d '' file; do
+            echo "Checking $file"
+            node --check "$file"
+          done
+      - name: Package plugin ZIP and SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cd plugins
+          zip -r ../dist/MintLite-Utility-Plugins-1.0.0.zip README.md LICENSE tab-manager focus-timer web-customizer translate-assistant
+          cd ../dist
+          sha256sum MintLite-Utility-Plugins-1.0.0.zip > MintLite-Utility-Plugins-1.0.0.zip.sha256
+      - name: Upload distribution files
+        uses: actions/upload-artifact@v4
+        with:
+          name: MintLite-Utility-Plugins-1.0.0
+          path: |
+            dist/MintLite-Utility-Plugins-1.0.0.zip
+            dist/MintLite-Utility-Plugins-1.0.0.zip.sha256
