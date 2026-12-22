@@ -34,3 +34,19 @@ jobs:
             echo "Checking $file"
             node --check "$file"
           done
+      - name: Package plugin ZIP and SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cd plugins
+          zip -r ../dist/MintLite-Utility-Plugins-1.0.0.zip README.md LICENSE tab-manager focus-timer web-customizer translate-assistant
+          cd ../dist
+          sha256sum MintLite-Utility-Plugins-1.0.0.zip > MintLite-Utility-Plugins-1.0.0.zip.sha256
+      - name: Upload distribution files
+        uses: actions/upload-artifact@v4
+        with:
+          name: MintLite-Utility-Plugins-1.0.0
+          path: |
+            dist/MintLite-Utility-Plugins-1.0.0.zip
+            dist/MintLite-Utility-Plugins-1.0.0.zip.sha256
