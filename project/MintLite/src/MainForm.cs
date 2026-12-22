@@ -106,19 +106,20 @@ namespace MintLite
             KeyPreview = true;
 
             content.Dock = DockStyle.Fill; content.BackColor = Color.White;
-            toolbar.Dock = DockStyle.Top; toolbar.Height = 46;
+            toolbar.Dock = DockStyle.Top; toolbar.Height = 54;
             toolbar.Controls.AddRange(new Control[] { back, fwd, reload, pill, transBtn, shield, pipBtn, dlBtn, accBtn, menu, vMin, vMax, vClose });
             pill.Controls.Add(lockIcon); pill.Controls.Add(addr); pill.Controls.Add(star);
             SetLock("search");
             lockIcon.TextAlign = ContentAlignment.MiddleCenter;
             lockIcon.BackColor = Color.Transparent;
-            addr.Font = AppFonts.UI(10.5f);
+            addr.Font = AppFonts.UI(11f);
             addr.BorderStyle = BorderStyle.None;
-            toolbar.Paint += (s, e) => { using (var bp = new Pen(theme.SepLine)) e.Graphics.DrawLine(bp, 0, toolbar.Height - 1, toolbar.Width, toolbar.Height - 1); };
+            toolbar.Paint += PaintToolbar;
 
             bmBar.Items = BM;
             bmBar.Visible = S.ShowBookmarksBar;
             bmBar.Navigate += u => Go(u);
+            bmBar.OpenInNewTab += u => Fire(SelectTabAsync(AddTab(u, null, true)));
 
             Controls.Add(content);
             Controls.Add(bmBar);
@@ -138,7 +139,8 @@ namespace MintLite
             SizeChanged += (s, e) =>
             {
                 bar.IsMaximized = WindowState == FormWindowState.Maximized;
-                Padding = WindowState == FormWindowState.Maximized ? new Padding(7, 7, 7, 0) : Padding.Empty;
+                // 縦型タブの時は上端をつかめる余白を残す
+                Padding = WindowState == FormWindowState.Normal && S.VerticalTabs && !fsActive ? new Padding(0, 4, 0, 0) : Padding.Empty;
                 bar.Invalidate();
             };
             LayoutBar();
@@ -179,6 +181,8 @@ namespace MintLite
             addr.GotFocus += (s, e) => { pill.Active = true; addr.BackColor = theme.PillFocusBg; BeginInvoke((Action)(() => addr.SelectAll())); };
             addr.LostFocus += (s, e) => { pill.Active = false; addr.BackColor = theme.PillBg; BeginInvoke((Action)(() => { if (!suggest.Focused) suggest.Visible = false; })); };
 
+            bar.MoveTab += MoveTab;
+            LocationChanged += (s, e) => { if (cur != null && cur.Ctl != null) { try { cur.Ctl.NotifyParentWindowPositionChanged(); } catch { } } };
             bar.SelectTab += i => { if (i >= 0 && i < tabs.Count) Fire(SelectTabAsync(tabs[i])); };
             bar.CloseTab += i => { if (i >= 0 && i < tabs.Count) CloseTab(tabs[i]); };
             bar.RightClickTab += ShowTabContextMenu;
@@ -245,7 +249,7 @@ namespace MintLite
 
         void LayoutBar()
         {
-            int h = toolbar.Height, bw = 32, y = (h - bw) / 2, x = 10;
+            int h = toolbar.Height, bw = 36, y = (h - bw) / 2, x = 10;
             foreach (var b in new[] { back, fwd, reload }) { b.SetBounds(x, y, bw, bw); x += bw + 2; }
             int rightEdge = toolbar.Width - 10;
             if (S.VerticalTabs)
@@ -264,25 +268,39 @@ namespace MintLite
             int tw = transBtn.PreferredWidth(48);
             transBtn.SetBounds(shield.Left - tw - 2, y, tw, bw);
             int pl = x + 6, pr = transBtn.Left - 8;
-            pill.SetBounds(pl, (h - 34) / 2, Math.Max(120, pr - pl), 34);
-            lockIcon.SetBounds(8, 2, 24, 30);
-            star.SetBounds(pill.Width - 34, 1, 32, 32);
+            pill.SetBounds(pl, (h - 40) / 2, Math.Max(120, pr - pl), 40);
+            lockIcon.SetBounds(12, 5, 24, 30);
+            star.SetBounds(pill.Width - 40, 3, 34, 34);
             int ah = addr.PreferredHeight;
-            addr.SetBounds(36, (34 - ah) / 2, Math.Max(50, pill.Width - 36 - 38), ah);
+            addr.SetBounds(42, (40 - ah) / 2, Math.Max(50, pill.Width - 42 - 46), ah);
         }
+
+        [StructLayout(LayoutKind.Sequential)] struct NcRect { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr hWnd);
 
         protected override void WndProc(ref Message m)
         {
             const int WM_NCCALCSIZE = 0x0083;
             const int WM_NCHITTEST = 0x0084;
-            if (m.Msg == WM_NCCALCSIZE && m.WParam != IntPtr.Zero) { m.Result = IntPtr.Zero; return; }
+            if (m.Msg == WM_NCCALCSIZE && m.WParam != IntPtr.Zero)
+            {
+                if (fsActive) { m.Result = IntPtr.Zero; return; }
+                var before = (NcRect)Marshal.PtrToStructure(m.LParam, typeof(NcRect));
+                base.WndProc(ref m);
+                var after = (NcRect)Marshal.PtrToStructure(m.LParam, typeof(NcRect));
+                // 最大化中は画面外にはみ出る枠の分だけ上を下げる
+                after.Top = before.Top + (IsZoomed(Handle) ? after.Left - before.Left : 0);
+                Marshal.StructureToPtr(after, m.LParam, false);
+                m.Result = IntPtr.Zero;
+                return;
+            }
             if (m.Msg == WM_NCHITTEST)
             {
                 base.WndProc(ref m);
                 if (WindowState != FormWindowState.Maximized && !fsActive && (int)m.Result == 1)
                 {
                     Point pt = PointToClient(new Point(m.LParam.ToInt32() & 0xFFFF, m.LParam.ToInt32() >> 16));
-                    const int grip = 6;
+                    const int grip = 8;
                     bool l = pt.X < grip, r = pt.X >= Width - grip, t = pt.Y < grip, b = pt.Y >= Height - grip;
                     if (t && l) { m.Result = (IntPtr)13; return; }
                     if (t && r) { m.Result = (IntPtr)14; return; }
@@ -321,7 +339,8 @@ namespace MintLite
                     " --enable-features=UseEcoQoSForBackgroundProcess" +
                     " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate" + (S.LightMode ? ",SpareRendererForSitePerProcess" : "");
                 // 超軽量モード: 予備の描画プロセスを持たず、同じサイトは1プロセスにまとめ、JSエンジンはサイズ優先にする
-                if (S.LightMode) args += " --process-per-site --js-flags=--optimize-for-size";
+                if (S.LightMode) args += " --process-per-site --js-flags=--optimize-for-size"
+                    + " --mse-video-buffer-size-limit-mb=48 --mse-audio-buffer-size-limit-mb=6"; // 先読みする動画データの上限
                 if (!S.HardwareAccel) args += " --disable-gpu";
 
                 var opts = new CoreWebView2EnvironmentOptions(args, S.TranslateLang);
@@ -471,6 +490,7 @@ namespace MintLite
                     }
                     CancelTranslation(t);
                     t.Busy = true; t.Blocked = 0; t.Translated = false;
+                    if (t == cur) UpdateProgress();
                     t.HostName = Blocker.ExtractHost(e.Uri);
                     if (t == cur) { UpdateShield(); UpdateTransBtn(); reload.Text = "×"; reload.Glyph = "\uE711"; }
                     Emit("events.onNavigation", new { url = e.Uri }, t);
@@ -483,12 +503,14 @@ namespace MintLite
                     {
                         try { await w.ExecuteScriptAsync(pScript); } catch { }
                     }
+                    await CapVideoAsync(t);
                     await InjectApiPluginsAsync(t);
                 };
 
                 w.NavigationCompleted += async (s, e) =>
                 {
                     t.Busy = false;
+                    if (t == cur) UpdateProgress();
                     if (t == cur) { reload.Text = "↻"; reload.Glyph = "\uE72C"; UpdateNav(); UpdateShield(); }
                     RecordHistory(t.Title, t.Url);
                     Emit("events.onTabUpdated", new { change = "loaded" }, t);
@@ -903,14 +925,16 @@ namespace MintLite
 
         void RefreshBar()
         {
+            bar.Ids = tabs.Select(x => x.Id).ToList();
             bar.Titles = tabs.Select(x => x.Title).ToList();
             bar.Sleeping = tabs.Select(x => (x.Ctl == null || x.Suspended) && !x.Creating && x != cur).ToList();
             bar.Pinned = tabs.Select(x => x.Pinned).ToList();
             bar.Audio = tabs.Select(x => { try { return x.Web == null || !x.Web.IsDocumentPlayingAudio ? (x.Web != null && x.Web.IsMuted ? 2 : 0) : (x.Web.IsMuted ? 2 : 1); } catch { return 0; } }).ToList();
             bar.Active = cur == null ? 0 : tabs.IndexOf(cur);
-            bar.Invalidate();
+            bar.Animate();
             NotifyTasks();
             SchedulePower();
+            UpdateProgress();
             Text = (cur == null ? "" : cur.Title + " - ") + (inPrivate ? "MintLite (シークレット)" : "MintLite");
         }
 

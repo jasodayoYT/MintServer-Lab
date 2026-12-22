@@ -42,3 +42,26 @@ select{padding-right:28px}
 .badge{display:inline-block;border-radius:999px;background:var(--blue-bg);color:var(--blue);padding:1px 10px;font-size:12px;font-weight:500}
 .badge.warn{background:rgba(249,171,0,.18);color:var(--yellow)}
 .fav{width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:700;color:#fff;flex:none;font-size:13px}
+
+/* 2.5.0: 大きく読みやすく、なめらかに */
+:root{--r:20px;--ease:cubic-bezier(.2,.8,.2,1)}
+html,body{font-size:15px}
+.page{max-width:960px;padding-top:40px;animation:rise .22s var(--ease)}
+.page h1{font-size:28px}
+.card{box-shadow:var(--shadow);border-color:transparent;transition:box-shadow .18s var(--ease),transform .18s var(--ease)}
+.list{box-shadow:var(--shadow);border-color:transparent}
+.item{min-height:58px;transition:background .15s}
+.btn{padding:8px 20px;transition:background .15s var(--ease),box-shadow .15s,transform .1s}
+.btn.small{padding:6px 14px;font-size:13.5px}
+.btn:active:not(:disabled){transform:scale(.97)}
+.btn:focus-visible,.tile:focus-visible,.item:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+input[type=text],input[type=url],input[type=number],input[type=password],select,textarea{border-radius:12px;padding:10px 14px}
+.switch{width:44px;height:26px}
+.switch span:before{width:18px;height:18px;transition:transform .2s var(--ease),background .2s}
+.switch input:checked+span:before{transform:translateX(18px)}
+.grp{animation:rise .22s var(--ease)}
+.set{min-height:62px}
+::-webkit-scrollbar{width:12px;height:12px}
+::-webkit-scrollbar-thumb{background:var(--bg3);border-radius:999px;border:3px solid var(--bg)}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}

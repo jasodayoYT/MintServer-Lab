@@ -138,6 +138,94 @@ def memory(pid):
     return round(ws / 1048576), round(pv / 1048576), n
 
 
+def private_ws(pid):
+    """タスクマネージャーの「メモリ」に近い値(プライベートワーキングセット)の合計 MB"""
+    total = 0
+    for p in tree(pid):
+        try:
+            total += p.memory_full_info().uss
+        except psutil.Error:
+            pass
+    return round(total / 1048576)
+
+
+def screenshot(name):
+    try:
+        from PIL import ImageGrab
+        os.makedirs("dist/screens", exist_ok=True)
+        ImageGrab.grab().save("dist/screens/%s.png" % name)
+    except Exception as ex:
+        print("INFO screenshot failed: %r" % ex)
+
+
+def window_checks(exe):
+    checks = []
+    reset_profile()
+    proc, t0 = start(exe)
+    wait_hit("/p?n=1", t0)
+    time.sleep(3)
+    wins = windows_of(proc.pid)
+    if not wins:
+        return [("window: found", False)]
+    h = wins[0]
+    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+    user32.SendMessageW.argtypes = [wintypes.HWND, ctypes.c_uint, wintypes.WPARAM, wintypes.LPARAM]
+    user32.SendMessageW.restype = ctypes.c_ssize_t
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+
+    def size(w, hgt):
+        user32.SetWindowPos(h, None, 40, 40, w, hgt, 0x0004)
+        time.sleep(1.5)
+        return evaluate("/p?n=1", "innerWidth")
+
+    a, b = size(900, 600), size(700, 500)
+    print("INFO page width 900->%s 700->%s" % (a, b))
+    checks.append(("window: page follows resize", bool(a and b and a > b)))
+    r = wintypes.RECT()
+    user32.GetWindowRect(h, ctypes.byref(r))
+    hit = lambda x, y: user32.SendMessageW(h, 0x0084, 0, ((y & 0xFFFF) << 16) | (x & 0xFFFF))
+    mx, my = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+    got = [hit(r.left + 3, my), hit(r.right - 3, my), hit(mx, r.bottom - 3), hit(mx, r.top + 2), hit(r.right - 3, r.bottom - 3)]
+    print("INFO hit test (left,right,bottom,top,corner): %s" % got)
+    checks.append(("window: edges can be grabbed for resize", got == [10, 11, 15, 12, 17]))
+    size(1024, 720)
+    screenshot("window")
+    user32.ShowWindow(h, 3)
+    time.sleep(2)
+    screenshot("maximized")
+    open_tab("/p?n=1", "https://mint.local/settings.html#perf")
+    time.sleep(3)
+    screenshot("settings")
+    open_tab("settings.html#perf", "https://mint.local/newtab.html")
+    time.sleep(4)
+    screenshot("newtab")
+    stop(proc)
+    return checks
+
+
+def youtube_info(label, exe):
+    """参考値。CI の仮想マシンは描画が CPU のみで、YouTube 側が再生を拒むこともあるため合否にしない。"""
+    reset_profile(block=True)
+    path = os.path.join(DATA, "settings.json")
+    with open(path, encoding="utf-8") as f:
+        s = json.load(f)
+    s["Tabs"] = [{"Url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ", "Title": "yt", "Pinned": False}]
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(s, f)
+    proc, _ = start(exe)
+    try:
+        time.sleep(15)
+        q = "(function(){var v=document.querySelector('video');if(!v)return 'no video';v.muted=true;v.play();return [Math.round(v.currentTime),v.videoHeight,v.paused].join()})()"
+        url = "watch?v=aqz-KE-bpKQ"
+        evaluate(url, q)
+        time.sleep(90)
+        print("INFO youtube %s state(time,height,paused)=%s privateWS=%dMB" % (label, evaluate(url, q), private_ws(proc.pid)))
+    except Exception as ex:
+        print("INFO youtube %s not measured: %r" % (label, ex))
+    finally:
+        stop(proc)
+
+
 def cpu_times(pid):
     out = {}
     for p in tree(pid):
@@ -303,6 +391,7 @@ def scenario(label, exe):
     time.sleep(50)
     r["cpu_idle_10tabs_pct"] = cpu_percent(proc.pid, 30)
     r["ws_10tabs_idle_mb"], r["private_10tabs_idle_mb"], _ = memory(proc.pid)
+    r["taskmgr_10tabs_idle_mb"] = private_ws(proc.pid)
     since = time.time() - 8
     suspended = sum(1 for i in range(1, 10) if count("/beacon?n=%d" % i, since) == 0)
     r["background_tabs_stopped"] = suspended
@@ -534,6 +623,15 @@ def main():
     except Exception as ex:
         print("FAIL api checks: %r" % ex)
         failed = True
+    try:
+        for name, ok in window_checks(os.path.abspath(builds[-1][1])):
+            print("%s %s" % ("PASS" if ok else "FAIL", name))
+            failed = failed or not ok
+    except Exception as ex:
+        print("FAIL window checks: %r" % ex)
+        failed = True
+    for label, exe in builds:
+        youtube_info(label, os.path.abspath(exe))
     keys = []
     for label in runs:
         for r in runs[label]:

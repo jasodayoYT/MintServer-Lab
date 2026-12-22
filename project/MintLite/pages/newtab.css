@@ -46,3 +46,15 @@
 .opt{display:flex;align-items:center;gap:12px;padding:4px 0}
 #stats{margin-top:28px;text-align:center}
 @media (max-width:560px){.brand{font-size:40px}}
+
+/* 2.5.0 */
+.wrap{animation:rise .28s var(--ease)}
+.brand{font-size:64px}
+.sbox{width:min(700px,100%)}
+#q{height:58px;font-size:17px;box-shadow:var(--shadow);border-color:transparent;transition:box-shadow .2s var(--ease),transform .2s var(--ease)}
+#q:focus{box-shadow:var(--shadow2);transform:translateY(-1px)}
+#sug{top:62px}
+.tile{transition:background .15s,transform .18s var(--ease)}
+.tile:hover{transform:translateY(-3px)}
+.tile .fav{width:52px;height:52px;box-shadow:var(--shadow)}
+.cards .card:hover{box-shadow:var(--shadow2)}

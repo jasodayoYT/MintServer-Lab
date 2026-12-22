@@ -42,6 +42,8 @@ namespace MintLite
         public int RendererLimit = 2;
         public bool LightMode = true;        // 超軽量モード(予備プロセスなし・JSはサイズ優先)
         public int MaxLiveTabs = 0;          // 読み込んだままにするタブの上限(0=制限なし)
+        public int MemoryTargetMb = 800;     // 超えたら裏のタブを眠らせる(0=しない)
+        public string VideoQuality = "720";  // YouTube の画質の上限 "auto" | "1080" | "720" | "480"
         public bool DevMode = false;         // プラグイン開発者モード
         public bool HardwareAccel = true;
         public bool KeepMediaAlive = true;   // 音が出ているタブ・再生中の動画はスリープ/停止しない

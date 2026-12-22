@@ -12,6 +12,8 @@ namespace MintLite
         static readonly Brush WinCloseHoverBrush = new SolidBrush(Color.FromArgb(196, 43, 28));
 
         public List<string> Titles = new List<string>();
+        public List<int> Ids = new List<int>();
+        public event Action<int, int> MoveTab;
         public List<bool> Sleeping = new List<bool>();
         public List<bool> Pinned = new List<bool>();
         public List<int> Audio = new List<int>(); // 0:なし 1:音が出ている 2:ミュート
@@ -25,12 +27,49 @@ namespace MintLite
         public event Action NewTab, MinimizeWin, MaximizeWin, CloseWin;
 
         int hover = -1, hoverCap = -1;
+        int dragFrom = -1, dragX;
+        bool dragging;
+        readonly Dictionary<int, float> widths = new Dictionary<int, float>(), glow = new Dictionary<int, float>();
+        readonly Timer anim = new Timer { Interval = 15 };
+        readonly bool animations = SystemInformation.UIEffectsEnabled && !SystemInformation.TerminalServerSession;
+
+        /// <summary>並べ替えた後の、ドラッグ中のタブの新しい位置</summary>
+        public void Dragged(int index) { dragFrom = hover = index; }
+
+        float WidthOf(int i)
+        {
+            float w;
+            return i < Ids.Count && widths.TryGetValue(Ids[i], out w) ? w : (IsPinned(i) ? PinW : TabW());
+        }
+
+        /// <summary>幅と重なり表示を目標値へ少しずつ近づける。変化がなくなったらタイマーを止める。</summary>
+        void Step()
+        {
+            bool moving = false;
+            for (int i = 0; i < Ids.Count; i++)
+            {
+                int id = Ids[i];
+                float target = IsPinned(i) ? PinW : TabW(), w;
+                if (!widths.TryGetValue(id, out w)) w = animations && widths.Count > 0 ? 40 : target;
+                if (Math.Abs(target - w) > 0.8f) { w += (target - w) * 0.3f; moving = true; } else w = target;
+                widths[id] = w;
+                float g, to = i == hover && i != Active ? 1f : 0f;
+                glow.TryGetValue(id, out g);
+                if (animations && Math.Abs(to - g) > 0.05f) { g += (to - g) * 0.25f; moving = true; } else g = to;
+                glow[id] = g;
+            }
+            Invalidate();
+            if (moving) anim.Start(); else anim.Stop();
+        }
+
+        public void Animate() { Step(); }
         bool hoverClose, hoverPlus;
 
         public TabBar()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            Height = 40; Dock = DockStyle.Top;
+            Height = 46; Dock = DockStyle.Top;
+            anim.Tick += (s, e) => Step();
             BackColor = Theme.StripBg;
             Font = AppFonts.UI(9f);
         }
@@ -46,11 +85,11 @@ namespace MintLite
         {
             Vertical = v;
             if (v) { Dock = DockStyle.Left; Width = 210; }
-            else { Dock = DockStyle.Top; Height = 40; }
+            else { Dock = DockStyle.Top; Height = 46; }
             Invalidate();
         }
 
-        const int CapW = 46;
+        const int CapW = 48;
         int CapAreaW() { return CapW * 3 + 6; }
         bool IsPinned(int i) { return i < Pinned.Count && Pinned[i]; }
         const int PinW = 44;
@@ -61,15 +100,15 @@ namespace MintLite
             int pins = 0; for (int i = 0; i < Titles.Count; i++) if (IsPinned(i)) pins++;
             int n = Math.Max(1, Titles.Count - pins);
             int avail = Width - CapAreaW() - 56 - pins * PinW;
-            return Math.Max(48, Math.Min(230, avail / n));
+            return Math.Max(48, Math.Min(248, avail / n));
         }
 
         Rectangle TabRect(int i)
         {
-            if (Vertical) return new Rectangle(8, 42 + i * 34, Width - 16, 30);
-            int w = TabW(), x = 8;
-            for (int k = 0; k < i; k++) x += IsPinned(k) ? PinW : w;
-            return new Rectangle(x, 6, IsPinned(i) ? PinW : w, Height - 6);
+            if (Vertical) return new Rectangle(8, 46 + i * 38, Width - 16, 34);
+            float x = 8;
+            for (int k = 0; k < i; k++) x += WidthOf(k);
+            return new Rectangle((int)x, 7, (int)WidthOf(i), Height - 7);
         }
 
         Rectangle CloseRect(int i)
@@ -81,9 +120,9 @@ namespace MintLite
         Rectangle PlusRect()
         {
             if (Vertical) return new Rectangle(8, 8, Width - 16, 28);
-            int x = 8; int w = TabW();
-            for (int k = 0; k < Titles.Count; k++) x += IsPinned(k) ? PinW : w;
-            return new Rectangle(x + 6, 8, 26, 26);
+            float x = 8;
+            for (int k = 0; k < Titles.Count; k++) x += WidthOf(k);
+            return new Rectangle((int)x + 6, 10, 28, 28);
         }
 
         Rectangle CapRect(int idx) { return new Rectangle(Width - (3 - idx) * CapW, 0, CapW, 32); }
@@ -105,14 +144,16 @@ namespace MintLite
                     bool act = i == Active, pin = IsPinned(i);
                     if (act)
                     {
-                        using (var p = Vertical ? Gfx.Round(r, 8) : Gfx.TopRound(r, 10)) g.FillPath(actB, p);
+                        using (var p = Vertical ? Gfx.Round(r, 8) : Gfx.TopRound(r, 12)) g.FillPath(actB, p);
                     }
                     else
                     {
-                        if (i == hover)
+                        float a = 0;
+                        if (i < Ids.Count) glow.TryGetValue(Ids[i], out a);
+                        if (a > 0.02f)
                         {
                             var hr = Vertical ? r : new Rectangle(r.X + 2, r.Y + 2, r.Width - 4, r.Height - 6);
-                            using (var p = Gfx.Round(hr, 8)) g.FillPath(hovB, p);
+                            using (var p = Gfx.Round(hr, 9)) using (var fade = new SolidBrush(Color.FromArgb((int)(255 * a), Theme.HoverTabBg))) g.FillPath(fade, p);
                         }
                         if (!Vertical && i + 1 != Active && i + 1 < Titles.Count && i != hover && i + 1 != hover)
                             g.DrawLine(sepPen, r.Right, r.Top + 9, r.Right, r.Bottom - 9);
@@ -233,7 +274,12 @@ namespace MintLite
             if (h != hover || hc != hoverClose || hp != hoverPlus || hcap != hoverCap)
             {
                 hover = h; hoverClose = hc; hoverPlus = hp; hoverCap = hcap;
-                Invalidate();
+                Step();
+            }
+            if (dragFrom >= 0 && e.Button == MouseButtons.Left)
+            {
+                if (!dragging && Math.Abs((Vertical ? e.Y : e.X) - dragX) > 8) dragging = true;
+                if (dragging && h >= 0 && h != dragFrom && MoveTab != null) MoveTab(dragFrom, h);
             }
             base.OnMouseMove(e);
         }
@@ -241,9 +287,13 @@ namespace MintLite
         protected override void OnMouseLeave(EventArgs e)
         {
             hover = -1; hoverClose = false; hoverPlus = false; hoverCap = -1;
-            Invalidate();
+            Step();
             base.OnMouseLeave(e);
         }
+
+        protected override void OnMouseUp(MouseEventArgs e) { dragFrom = -1; dragging = false; base.OnMouseUp(e); }
+        protected override void OnResize(EventArgs e) { widths.Clear(); base.OnResize(e); }
+        protected override void Dispose(bool disposing) { if (disposing) anim.Dispose(); base.Dispose(disposing); }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -262,7 +312,7 @@ namespace MintLite
             if (h >= 0)
             {
                 if ((h == Active || h == hover) && CanClose(h) && CloseRect(h).Contains(e.Location)) { if (CloseTab != null) CloseTab(h); }
-                else if (SelectTab != null) SelectTab(h);
+                else { dragFrom = h; dragging = false; dragX = Vertical ? e.Y : e.X; if (SelectTab != null) SelectTab(h); }
             }
             else if (PlusRect().Contains(e.Location) && NewTab != null) NewTab();
             base.OnMouseDown(e);
