@@ -1,0 +1,30 @@
+name: Validate MintLite YouTube plugin
+
+on:
+  push:
+    paths:
+      - "plugins/youtube-playback-assistant/**"
+      - ".github/workflows/youtube-playback-assistant.yml"
+  pull_request:
+    paths:
+      - "plugins/youtube-playback-assistant/**"
+      - ".github/workflows/youtube-playback-assistant.yml"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate manifest and plugin files
+        run: python plugins/youtube-playback-assistant/tests/validate_manifest.py
+      - name: Check JavaScript syntax
+        run: node --check plugins/youtube-playback-assistant/content.js
