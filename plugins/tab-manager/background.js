@@ -38,7 +38,7 @@
     return (hash >>> 0).toString(16);
   }
 
-  async function scanTabs() {
+  async function scanTabs(manual) {
     var tabs;
     try {
       tabs = await mint.tabs.query({});
@@ -56,27 +56,37 @@
     });
 
     var currentDuplicates = {};
+    var newDuplicateGroups = 0;
+    var duplicateTabs = 0;
     if (settings.notifyDuplicates) {
       Object.keys(groups).forEach(function (url) {
         var group = groups[url];
         if (group.length < 2) return;
         var key = hashText(url);
         currentDuplicates[key] = true;
-        if (reportedDuplicates[key]) return;
-        var title = group[0].title || '同じページ';
-        notify('重複タブを検出しました', title + ' など同じURLのタブが ' + group.length + ' 個開いています。', 'tab-duplicate-' + key);
+        duplicateTabs += group.length;
+        if (!reportedDuplicates[key]) newDuplicateGroups++;
       });
     }
     reportedDuplicates = currentDuplicates;
 
     var threshold = Math.max(0, Number(settings.tabWarningThreshold) || 0);
-    if (threshold > 0 && tabs.length >= threshold) {
-      if (!overThreshold) {
-        notify('タブが増えています', '現在 ' + tabs.length + ' 個のタブが開いています。不要なタブを整理できます。', 'tab-count-warning');
-      }
-      overThreshold = true;
-    } else {
-      overThreshold = false;
+    var thresholdReached = threshold > 0 && tabs.length >= threshold;
+    var messages = [];
+
+    if (newDuplicateGroups > 0) {
+      messages.push('新しい重複URLを ' + newDuplicateGroups + ' 組検出しました（該当タブ合計 ' + duplicateTabs + ' 個）。');
+    }
+    if (thresholdReached && !overThreshold) {
+      messages.push('タブが ' + tabs.length + ' 個開いています。不要なタブを整理できます。');
+    }
+    if (manual) {
+      messages.push('スキャン完了: ' + tabs.length + ' 個のタブを確認しました。');
+    }
+    overThreshold = thresholdReached;
+
+    if (messages.length > 0) {
+      await notify('TabManager', messages.join(' '), 'tab-manager-summary');
     }
   }
 
@@ -84,7 +94,9 @@
     if (scanTimer) clearTimeout(scanTimer);
     scanTimer = setTimeout(function () {
       scanTimer = null;
-      scanTabs();
+      scanTabs(false).catch(function (error) {
+        mint.debug.warn('タブスキャンに失敗しました: ' + String(error));
+      });
     }, 450);
   }
 
@@ -101,8 +113,9 @@
 
   mint.settings.onButton(function (event) {
     if (event && event.key === 'scanNow') {
-      scanTabs();
-      notify('スキャン完了', '現在開いているタブを確認しました。', 'tab-scan-complete');
+      scanTabs(true).catch(function (error) {
+        mint.debug.warn('手動スキャンに失敗しました: ' + String(error));
+      });
     }
   });
 
@@ -113,7 +126,7 @@
         settings.notifyDuplicates = values.notifyDuplicates !== false;
         settings.tabWarningThreshold = Math.max(0, Number(values.tabWarningThreshold) || 0);
       }
-      await scanTabs();
+      await scanTabs(false);
       mint.debug.log('TabManagerを起動しました。');
     } catch (error) {
       mint.debug.warn('起動時スキャンに失敗しました: ' + String(error));
