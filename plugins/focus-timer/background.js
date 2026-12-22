@@ -6,6 +6,10 @@
   var settings = { focusMinutes: 25, breakMinutes: 5, autoStartBreak: true };
   var finishing = false;
 
+  function reportError(action, error) {
+    mint.debug.warn(action + 'に失敗しました: ' + String(error));
+  }
+
   function readSettings(values) {
     if (!values) return;
     settings.focusMinutes = Math.max(1, Math.min(180, Number(values.focusMinutes) || 25));
@@ -109,23 +113,21 @@
 
   mint.settings.onButton(function (event) {
     if (!event) return;
+    var action = null;
     if (event.key === 'startFocus') {
-      startPhase('focus', settings.focusMinutes);
+      action = startPhase('focus', settings.focusMinutes);
     } else if (event.key === 'startBreak') {
-      startPhase('break', settings.breakMinutes);
+      action = startPhase('break', settings.breakMinutes);
     } else if (event.key === 'stopTimer') {
-      stopTimer('タイマーを停止しました。');
+      action = stopTimer('タイマーを停止しました。');
     }
+    if (action) action.catch(function (error) { reportError('タイマー操作', error); });
   });
 
   mint.alarms.onAlarm(function (event) {
-    if (event && event.name === ALARM_NAME) finishPhase();
-  });
-
-  mint.runtime.onStartup(function () {
-    restoreSession().catch(function (error) {
-      mint.debug.warn('タイマー状態の復元に失敗しました: ' + String(error));
-    });
+    if (event && event.name === ALARM_NAME) {
+      finishPhase().catch(function (error) { reportError('タイマー終了処理', error); });
+    }
   });
 
   mint.plugin.onLoad(async function () {
@@ -134,7 +136,7 @@
       await restoreSession();
       mint.debug.log('FocusTimerを起動しました。');
     } catch (error) {
-      mint.debug.warn('起動処理に失敗しました: ' + String(error));
+      reportError('起動処理', error);
     }
   });
 })();
