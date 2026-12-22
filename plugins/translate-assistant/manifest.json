@@ -1,0 +1,26 @@
+{
+  "id": "translate-assistant",
+  "name": "TranslateAssistant",
+  "version": "1.0.0",
+  "description": "選択した文章をGoogle翻訳で開く翻訳補助ツールです。",
+  "apiVersion": 1,
+  "enabled": false,
+  "matches": ["*://*/*"],
+  "js": ["content.js"],
+  "permissions": ["tabs"],
+  "settings": [
+    { "key": "targetLanguage", "label": "翻訳先の言語", "type": "select", "default": "ja", "options": [
+      { "value": "ja", "label": "日本語" },
+      { "value": "en", "label": "英語" },
+      { "value": "ko", "label": "韓国語" },
+      { "value": "zh-CN", "label": "中国語（簡体字）" },
+      { "value": "zh-TW", "label": "中国語（繁体字）" },
+      { "value": "fr", "label": "フランス語" },
+      { "value": "de", "label": "ドイツ語" },
+      { "value": "es", "label": "スペイン語" }
+    ] },
+    { "key": "showTranslateButton", "label": "文章選択時に翻訳ボタンを表示", "type": "toggle", "default": true }
+  ],
+  "author": "MintLite Plugin Community",
+  "license": "MIT"
+}
