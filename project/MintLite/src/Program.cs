@@ -118,6 +118,12 @@ namespace MintLite
                 PluginData.DeleteData("selftest-a");
                 Check("host extraction with URL credentials", Blocker.ExtractHost("https://user:pass@example.com:443/path") == "example.com");
                 Check("host extraction with IPv6 address", Blocker.ExtractHost("https://[2001:db8::1]:443/path") == "[2001:db8::1]");
+                var oldPerfSettings = new Settings { Ver = 8, LightMode = true, JsSizeFirst = true };
+                Check("legacy performance settings migrate", MainForm.MigratePerformanceSettings(oldPerfSettings) && oldPerfSettings.Ver == 9 && !oldPerfSettings.JsSizeFirst);
+                var defaultBrowserArgs = MainForm.BuildBrowserArgs(new Settings());
+                Check("default JavaScript mode favors responsiveness", defaultBrowserArgs.IndexOf("--optimize-for-size", StringComparison.Ordinal) < 0);
+                Check("audio MSE buffer keeps Chromium default", defaultBrowserArgs.IndexOf("--mse-audio-buffer-size-limit-mb", StringComparison.Ordinal) < 0);
+                Check("video MSE buffer remains limited", defaultBrowserArgs.IndexOf("--mse-video-buffer-size-limit-mb=96", StringComparison.Ordinal) >= 0);
                 Check("Spotify player tab is kept alive", MainForm.IsSpotifyProtectedHost("open.spotify.com"));
                 Check("Spotify player subdomain is kept alive", MainForm.IsSpotifyProtectedHost("player.open.spotify.com"));
                 Check("Spotify account tab is kept alive", MainForm.IsSpotifyProtectedHost("accounts.spotify.com"));
