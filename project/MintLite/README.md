@@ -1,4 +1,4 @@
-# MintLite 2.6.0
+# MintLite 2.7.0
 
 プラグインの作り方: [docs/PLUGIN_API.md](docs/PLUGIN_API.md)
 
