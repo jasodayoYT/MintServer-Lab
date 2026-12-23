@@ -70,7 +70,8 @@ jobs:
           New-Item -ItemType Directory -Force dist/MintLite | Out-Null
           Copy-Item -Recurse out/* dist/MintLite/
           Copy-Item README.md, USAGE.md, CHANGELOG.md dist/MintLite/ -ErrorAction SilentlyContinue
-          Copy-Item -Recurse docs dist/MintLite/
+          New-Item -ItemType Directory -Force dist/MintLite/docs | Out-Null
+          Copy-Item docs/PLUGIN_API.md dist/MintLite/docs/
           Compress-Archive -Path dist/MintLite -DestinationPath "MintLite-$env:VER.zip" -Force
           $h = (Get-FileHash "MintLite-$env:VER.zip" -Algorithm SHA256).Hash.ToLower()
           "$h  MintLite-$env:VER.zip" | Out-File -Encoding ascii "MintLite-$env:VER.zip.sha256"
