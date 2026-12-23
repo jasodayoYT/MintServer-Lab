@@ -66,12 +66,7 @@ input[type=text],input[type=url],input[type=number],input[type=password],select,
 @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 
-/* 2.8.0: ミントを基調にした配色と、全体の動き */
-:root{--bg:#f7faf9;--bg2:#eaf3f0;--bg3:#dcebe6;--text:#1b2523;--sub:#4b5a57;--line:#d0e0db;--blue:#0b8062;--blue-h:#086a51;--blue-bg:#dcf1ea;--blue-on:#fff;--card:#fff;--shadow:0 1px 2px rgba(16,60,48,.08),0 4px 14px rgba(16,60,48,.07);--shadow2:0 2px 6px rgba(16,60,48,.12),0 14px 34px rgba(16,60,48,.14);--r:22px}
-@media (prefers-color-scheme:dark){:root{--bg:#141a1b;--bg2:#1f2728;--bg3:#2c3839;--text:#e5eeeb;--sub:#a3b4b0;--line:#2f3d3c;--blue:#5cd6b2;--blue-h:#86e3c8;--blue-bg:#1f3d36;--blue-on:#08231c;--card:#1d2425;--shadow:0 1px 2px rgba(0,0,0,.45),0 4px 14px rgba(0,0,0,.3);--shadow2:0 2px 6px rgba(0,0,0,.5),0 14px 34px rgba(0,0,0,.45)}}
-.card,.list,.grp{border:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
-.item{transition:background .15s,padding-left .18s var(--ease)}
-.item:hover{padding-left:20px}
+/* 2.8.0: 全体の動き(配色は変えない) */
 .list .item,.page .sec{animation:rise .3s var(--ease) both}
 .list .item:nth-child(2),.page .sec:nth-child(2){animation-delay:.04s}
 .list .item:nth-child(3),.page .sec:nth-child(3){animation-delay:.08s}

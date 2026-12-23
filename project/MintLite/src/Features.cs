@@ -92,21 +92,21 @@ namespace MintLite
             return new ThemePalette
             {
                 IsDark = false,
-                StripBg = Color.FromArgb(225, 238, 234),
+                StripBg = Color.FromArgb(241, 243, 244),
                 ActiveTabBg = Color.White,
-                HoverTabBg = Color.FromArgb(211, 230, 224),
+                HoverTabBg = Color.FromArgb(232, 234, 237),
                 ToolbarBg = Color.White,
-                PillBg = Color.FromArgb(238, 245, 243),
+                PillBg = Color.FromArgb(241, 243, 244),
                 PillFocusBg = Color.White,
-                TextActive = Color.FromArgb(27, 37, 35),
-                TextNormal = Color.FromArgb(75, 90, 87),
-                TextSub = Color.FromArgb(112, 128, 124),
-                Accent = Color.FromArgb(11, 128, 98),
-                Border = Color.FromArgb(208, 224, 219),
-                HoverBg = Color.FromArgb(224, 238, 233),
-                DownBg = Color.FromArgb(207, 228, 221),
+                TextActive = Color.FromArgb(32, 33, 36),
+                TextNormal = Color.FromArgb(95, 99, 104),
+                TextSub = Color.FromArgb(128, 134, 139),
+                Accent = Color.FromArgb(26, 115, 232),
+                Border = Color.FromArgb(218, 220, 224),
+                HoverBg = Color.FromArgb(232, 234, 237),
+                DownBg = Color.FromArgb(218, 220, 224),
                 MenuBg = Color.White,
-                SepLine = Color.FromArgb(216, 230, 226)
+                SepLine = Color.FromArgb(218, 220, 224)
             };
         }
 
@@ -115,20 +115,20 @@ namespace MintLite
             return new ThemePalette
             {
                 IsDark = true,
-                StripBg = Color.FromArgb(20, 25, 26),
-                ActiveTabBg = Color.FromArgb(40, 49, 49),
-                HoverTabBg = Color.FromArgb(31, 39, 40),
-                ToolbarBg = Color.FromArgb(40, 49, 49),
-                PillBg = Color.FromArgb(24, 31, 32),
-                PillFocusBg = Color.FromArgb(28, 36, 37),
-                TextActive = Color.FromArgb(229, 238, 235),
-                TextNormal = Color.FromArgb(180, 196, 192),
+                StripBg = Color.FromArgb(32, 33, 36),
+                ActiveTabBg = Color.FromArgb(53, 54, 58),
+                HoverTabBg = Color.FromArgb(44, 46, 50),
+                ToolbarBg = Color.FromArgb(53, 54, 58),
+                PillBg = Color.FromArgb(32, 33, 36),
+                PillFocusBg = Color.FromArgb(41, 42, 45),
+                TextActive = Color.FromArgb(232, 234, 237),
+                TextNormal = Color.FromArgb(189, 193, 198),
                 TextSub = Color.FromArgb(154, 160, 166),
-                Accent = Color.FromArgb(92, 214, 178),
-                Border = Color.FromArgb(60, 74, 73),
-                HoverBg = Color.FromArgb(55, 68, 67),
-                DownBg = Color.FromArgb(66, 82, 80),
-                MenuBg = Color.FromArgb(37, 45, 46),
+                Accent = Color.FromArgb(138, 180, 248),
+                Border = Color.FromArgb(95, 99, 104),
+                HoverBg = Color.FromArgb(68, 71, 75),
+                DownBg = Color.FromArgb(80, 84, 88),
+                MenuBg = Color.FromArgb(41, 42, 45),
                 SepLine = Color.FromArgb(95, 99, 104)
             };
         }

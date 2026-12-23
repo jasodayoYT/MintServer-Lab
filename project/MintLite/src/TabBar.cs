@@ -153,7 +153,7 @@ namespace MintLite
                     {
                         float s = 1f;
                         if (i < Ids.Count && !sel.TryGetValue(Ids[i], out s)) s = 1f;
-                        using (var p = Vertical ? Gfx.Round(r, 10) : Gfx.TopRound(r, 12))
+                        using (var p = Vertical ? Gfx.Round(r, 8) : Gfx.TopRound(r, 12))
                         using (var sb = new SolidBrush(Color.FromArgb((int)(255 * Math.Max(0.25f, Math.Min(1f, s))), Theme.ActiveTabBg))) g.FillPath(sb, p);
                     }
                     else

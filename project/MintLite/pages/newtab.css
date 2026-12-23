@@ -60,8 +60,6 @@
 .cards .card:hover{box-shadow:var(--shadow2)}
 
 /* 2.8.0 */
-.brand{background:linear-gradient(100deg,var(--blue),#3bbf9d);-webkit-background-clip:text;background-clip:text;color:transparent}
-.brand span{-webkit-text-fill-color:var(--text)}
 .tiles .tile{animation:pop .32s var(--ease) both}
 .tiles .tile:nth-child(2){animation-delay:.03s}.tiles .tile:nth-child(3){animation-delay:.06s}.tiles .tile:nth-child(4){animation-delay:.09s}.tiles .tile:nth-child(5){animation-delay:.12s}.tiles .tile:nth-child(6){animation-delay:.15s}.tiles .tile:nth-child(n+7){animation-delay:.18s}
 .cards .card{animation:rise .35s var(--ease) both}
@@ -75,8 +73,8 @@
 @keyframes fade{from{opacity:0}to{opacity:1}}
 html:not(.noanim) .tile:hover{transform:translateY(-3px)}
 body.has-bg{background-size:cover;background-position:center;background-attachment:fixed}
-body.has-bg .brand{background:none;-webkit-text-fill-color:#fff;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.55)}
-body.has-bg .brand span{-webkit-text-fill-color:#fff}
+body.has-bg .brand{color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.55)}
+body.has-bg .brand span{color:#fff}
 body.has-bg .tile,body.has-bg #stats,body.has-bg .cust{background:color-mix(in srgb,var(--card) 82%,transparent);backdrop-filter:blur(10px)}
 body.has-bg #stats{padding:4px 16px;border-radius:999px}
 body.has-bg .card.w{background:color-mix(in srgb,var(--card) 86%,transparent);backdrop-filter:blur(14px)}

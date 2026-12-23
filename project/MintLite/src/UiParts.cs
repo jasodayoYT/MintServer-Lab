@@ -189,7 +189,6 @@ namespace MintLite
             {
                 g.FillPath(b, p);
                 if (ring > 0.01f) using (var pen = new Pen(Color.FromArgb((int)(255 * Math.Min(1f, ring)), focusBorder), 2f)) g.DrawPath(pen, p);
-                else using (var pen = new Pen(Color.FromArgb(40, ThemePalette.Current.TextSub), 1f)) g.DrawPath(pen, p);
             }
         }
     }
@@ -309,17 +308,10 @@ namespace MintLite
             Animate(m);
             return m;
         }
-        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
-        static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
-
         static void Animate(ToolStripDropDown d)
         {
             d.Opening += (s, e) => { if (Anim.Enabled) d.Opacity = 0; };
-            d.Opened += (s, e) =>
-            {
-                try { int round = 2; DwmSetWindowAttribute(d.Handle, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref round, 4); } catch { }
-                Anim.Run(d, 120, k => d.Opacity = k);
-            };
+            d.Opened += (s, e) => Anim.Run(d, 120, k => d.Opacity = k);
         }
 
         public static void Style(ToolStripItem i, ThemePalette th)
