@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 
@@ -111,6 +112,8 @@ W.addEventListener('message',function(ev){var d=ev.data;if(d&&d.mintFill)fill(d.
             return (S.NeverSaveSites ?? "").Split(new[] { ',', ';', '\n', ' ' }, StringSplitOptions.RemoveEmptyEntries).Any(x => x.Trim().ToLowerInvariant() == site);
         }
 
+        DateTime verifiedAt = DateTime.MinValue;
+        bool verifying;
         Timer clipTimer;
         string clipText;
         string lastCredKey = ""; DateTime lastCredAt = DateTime.MinValue; bool pwPromptOpen;
@@ -177,11 +180,24 @@ W.addEventListener('message',function(ev){var d=ev.data;if(d&&d.mintFill)fill(d.
             return VAULT.Select((v, i) => new { index = i, site = v.Site, username = v.Username, updated = v.Updated ?? "" }).ToList();
         }
 
-        void RevealPassword(CoreWebView2 web, int idx, string mode)
+        async Task RevealPasswordAsync(CoreWebView2 web, int idx, string mode)
         {
             if (idx < 0 || idx >= VAULT.Count) return;
             var v = VAULT[idx];
-            if (MessageBox.Show(this, v.Site + " のパスワードを" + (mode == "copy" ? "クリップボードにコピー" : "表示") + "します。\n他の人に画面を見られていないか確認してください。続けますか？", "MintLite パスワード", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            // 本人確認(Windows Hello など)。成功から60秒は聞き直さない。
+            if ((DateTime.UtcNow - verifiedAt).TotalSeconds >= 60)
+            {
+                if (verifying) return;
+                verifying = true;
+                try
+                {
+                    if (!await WinAuth.VerifyAsync(Handle, v.Site + " のパスワードを" + (mode == "copy" ? "コピー" : "表示") + "するため、本人確認をしてください")) return;
+                    verifiedAt = DateTime.UtcNow;
+                }
+                finally { verifying = false; }
+                // 確認中にページを移動したり、一覧が変わった場合は何もしない
+                if (closing || idx >= VAULT.Count || VAULT[idx] != v || !(web.Source ?? "").StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase)) return;
+            }
             string pw = AccountManager.Unprotect(v.EncryptedPassword);
             if (mode == "copy")
             {

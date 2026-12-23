@@ -391,7 +391,7 @@ namespace MintLite
                         return true;
                     }
                 case "revealPassword":
-                    RevealPassword(web, Convert.ToInt32(msg["index"]), Convert.ToString(msg["mode"]));
+                    Fire(RevealPasswordAsync(web, Convert.ToInt32(msg["index"]), Convert.ToString(msg["mode"])));
                     return true;
                 case "chooseDataDir": ChooseFolder(web, "data"); return true;
                 case "chooseDownloadDir": ChooseFolder(web, "download"); return true;
@@ -569,6 +569,7 @@ namespace MintLite
             var t = tabs[index];
             var m = MenuStyle.New(theme);
             Item(m, "新しいタブ", "Ctrl+T", (s, e) => NewBlank());
+            if (!string.IsNullOrEmpty(t.Url)) Item(m, "URLをコピー", "", (s, e) => { try { Clipboard.SetText(t.Url); } catch { } });
             Item(m, "タブを複製", "", (s, e) => { var nt = AddTab(t.Url, t.Title, true); Fire(SelectTabAsync(nt)); });
             Item(m, t.Pinned ? "タブの固定を解除" : "タブを固定", "", (s, e) => TogglePin(t));
             if (t.Web != null) Item(m, t.Web.IsMuted ? "サイトのミュートを解除" : "サイトをミュート", "", (s, e) => { t.Web.IsMuted = !t.Web.IsMuted; RefreshBar(); });
@@ -622,11 +623,22 @@ namespace MintLite
                 bm.DropDownItems.Add(title, null, (s, e) => Go(bb.Url));
             }
             bm.DropDownItems.Add(new ToolStripSeparator());
+            bm.DropDownItems.Add("ブックマーク マネージャー (Ctrl+Shift+O)", null, (s, e) => OpenOrFocusPage(BookmarksUrl, "ブックマーク"));
             var bmToggle = new ToolStripMenuItem("ブックマークバーを表示") { Checked = S.ShowBookmarksBar, ShortcutKeyDisplayString = "Ctrl+Shift+B" };
             bmToggle.Click += (s, e) => { S.ShowBookmarksBar = !S.ShowBookmarksBar; bmBar.Visible = S.ShowBookmarksBar; toolbar.Invalidate(); };
             bm.DropDownItems.Add(bmToggle);
             m.Items.Add(bm);
 
+            if (closed.Count > 0)
+            {
+                var recent = new ToolStripMenuItem("最近閉じたタブ");
+                foreach (var url in closed.Distinct().Take(10).ToList())
+                {
+                    string u = url;
+                    recent.DropDownItems.Add(u.Length > 60 ? u.Substring(0, 60) + "…" : u, null, (s, e) => Fire(SelectTabAsync(AddTab(u, null, true))));
+                }
+                m.Items.Add(recent);
+            }
             Item(m, "ダウンロード", "Ctrl+J", (s, e) => OpenOrFocusPage("https://mint.local/downloads.html", "ダウンロード"));
             Item(m, "履歴", "Ctrl+H", (s, e) => OpenOrFocusPage("https://mint.local/history.html", "履歴"));
             Item(m, "タスクマネージャー", "Shift+Esc", (s, e) => OpenOrFocusPage("https://mint.local/tasks.html", "タスク管理"));

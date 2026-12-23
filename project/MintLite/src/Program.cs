@@ -94,6 +94,11 @@ namespace MintLite
                 Check("plugin path inside", Plugins.SafePath(dir, "a/b.js") != null);
                 Check("plugin path ../ rejected", Plugins.SafePath(dir, "../x.js") == null && Plugins.SafePath(dir, "a/../../x.js") == null);
                 Check("plugin path absolute rejected", Plugins.SafePath(dir, "C:/x.js") == null && Plugins.SafePath(dir, "/x.js") == null);
+                // 2.6.0: 本人確認の API が呼べること(画面は出さない)と、ブックマークの読み込み
+                try { Check("windows hello api : " + WinAuth.Probe(), true); }
+                catch (System.Exception ex) { Check("windows hello api : " + ex.GetType().Name, false); }
+                var imported = MainForm.ParseBookmarkHtml("<DT><A HREF=\"https://a.example/?q=1&amp;r=2\" ADD_DATE=\"1\">A &amp; B</A><DT><A HREF=\"javascript:alert(1)\">x</A>");
+                Check("bookmark import", imported.Count == 1 && imported[0].Title == "A & B" && imported[0].Url == "https://a.example/?q=1&r=2");
                 // プラグインのデータ分離・容量・権限・ログの秘匿
                 PluginData.DeleteData("selftest-a"); PluginData.DeleteData("selftest-b");
                 PluginData.StorageSet("selftest-a", new System.Collections.Generic.Dictionary<string, object> { { "k", "v" } }, 1);

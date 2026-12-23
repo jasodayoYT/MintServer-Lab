@@ -71,6 +71,15 @@ namespace MintLite
             ForeColor = ThemePalette.Current.TextNormal;
         }
 
+        /// <summary>true なら当たり判定を親のウィンドウに任せる(最大化ボタン用)</summary>
+        public bool NonClient;
+        public void SetHover(bool on) { if (hover != on) { hover = on; Invalidate(); } }
+        protected override void WndProc(ref Message m)
+        {
+            if (NonClient && m.Msg == 0x84) { m.Result = (IntPtr)(-1); return; }
+            base.WndProc(ref m);
+        }
+
         public int PreferredWidth(int min)
         {
             if (Painter != null) return Math.Max(min, 30 + (Badge.Length > 0 ? TextRenderer.MeasureText(Badge, AppFonts.UI(8.5f), new Size(200, 30), Gfx.Center).Width + 6 : 0));
@@ -110,6 +119,21 @@ namespace MintLite
         protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
         protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
         protected override void OnForeColorChanged(EventArgs e) { Invalidate(); base.OnForeColorChanged(e); }
+    }
+
+    /// <summary>指定した範囲だけマウスの当たり判定を親へ通すパネル</summary>
+    class CaptionPanel : Panel
+    {
+        public Func<Point, bool> PassThrough;
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x84 && PassThrough != null)
+            {
+                long v = m.LParam.ToInt64();
+                if (PassThrough(PointToClient(new Point(unchecked((short)v), unchecked((short)(v >> 16)))))) { m.Result = (IntPtr)(-1); return; }
+            }
+            base.WndProc(ref m);
+        }
     }
 
     /// <summary>角丸のアドレスバー(Omnibox)。入力中は白(ダークでは濃いグレー)+青い枠。</summary>

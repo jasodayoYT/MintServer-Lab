@@ -190,6 +190,23 @@ def window_checks(exe):
     checks.append(("window: edges can be grabbed for resize", got == [10, 11, 15, 12, 17]))
     size(1024, 720)
     screenshot("window")
+    # 最大化ボタン: Windows に最大化ボタンとして伝わり(スナップ レイアウトの条件)、押すと最大化する
+    user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+    cr = wintypes.RECT()
+    user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetClientRect(h, ctypes.byref(cr))
+    scale = user32.GetDpiForWindow(h) / 96.0
+    pt = wintypes.POINT(cr.right - int(72 * scale), int(16 * scale))
+    user32.ClientToScreen(h, ctypes.byref(pt))
+    code = hit(pt.x, pt.y)
+    print("INFO maximize button hit test: %s" % code)
+    checks.append(("window: maximize button reports HTMAXBUTTON", code == 9))
+    user32.SendMessageW(h, 0x00A1, 9, 0)
+    user32.SendMessageW(h, 0x00A2, 9, 0)
+    time.sleep(1)
+    checks.append(("window: maximize button click maximizes", bool(user32.IsZoomed(h))))
+    user32.ShowWindow(h, 9)
+    time.sleep(1)
     user32.ShowWindow(h, 3)
     time.sleep(2)
     screenshot("maximized")

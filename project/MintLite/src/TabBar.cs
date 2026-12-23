@@ -249,14 +249,24 @@ namespace MintLite
         int HitTab(Point p) { for (int i = 0; i < Titles.Count; i++) if (TabRect(i).Contains(p)) return i; return -1; }
         int HitCap(Point p) { if (Vertical) return -1; for (int i = 0; i < 3; i++) if (CapRect(i).Contains(p)) return i; return -1; }
 
+        /// <summary>最大化ボタンの範囲(上の5pxはサイズ変更用に残す)。当たり判定は親のウィンドウが行う。</summary>
+        public Rectangle MaxButtonRect { get { if (Vertical) return Rectangle.Empty; var r = CapRect(1); return Rectangle.FromLTRB(r.Left, 5, r.Right, r.Bottom); } }
+
+        public void HoverMax(bool on)
+        {
+            int next = on ? 1 : hoverCap == 1 ? -1 : hoverCap;
+            if (next != hoverCap) { hoverCap = next; Invalidate(); }
+        }
+
         protected override void WndProc(ref Message m)
         {
             const int WM_NCHITTEST = 0x0084;
             const int HTTRANSPARENT = -1;
             if (!Vertical && m.Msg == WM_NCHITTEST)
             {
-                Point pt = PointToClient(new Point(m.LParam.ToInt32() & 0xFFFF, m.LParam.ToInt32() >> 16));
-                if (pt.Y < 5 || (HitTab(pt) < 0 && !PlusRect().Contains(pt) && HitCap(pt) < 0))
+                long lp = m.LParam.ToInt64();
+                Point pt = PointToClient(new Point(unchecked((short)lp), unchecked((short)(lp >> 16))));
+                if (pt.Y < 5 || MaxButtonRect.Contains(pt) || (HitTab(pt) < 0 && !PlusRect().Contains(pt) && HitCap(pt) < 0))
                 {
                     m.Result = (IntPtr)HTTRANSPARENT;
                     return;

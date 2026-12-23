@@ -83,7 +83,7 @@
         set('ハードウェアアクセラレーション','オフにするとGPU不具合を避けられます(再起動で反映)',sw('HardwareAccel')),
         set('リンクにマウスを乗せて先読み','速くなりますが通信とメモリが増えます',sw('HoverPrefetch'))])]}],
     ['controls','操作',function(){
-      var rows=[['新しいタブ / 閉じる','Ctrl+T / Ctrl+W'],['閉じたタブを開く','Ctrl+Shift+T'],['アドレスバー','Ctrl+L / F6'],['タブを検索','Ctrl+Shift+A'],['履歴 / ダウンロード','Ctrl+H / Ctrl+J'],['ソースを表示','Ctrl+U'],['タスクマネージャー','Shift+Esc'],['全画面表示','F11'],['ズーム','Ctrl + / Ctrl - / Ctrl 0'],['設定','Ctrl+,'],['開発者ツール','F12']];
+      var rows=[['新しいタブ / 閉じる','Ctrl+T / Ctrl+W'],['閉じたタブを開く','Ctrl+Shift+T'],['アドレスバー','Ctrl+L / F6'],['タブを検索','Ctrl+Shift+A'],['履歴 / ダウンロード','Ctrl+H / Ctrl+J'],['ソースを表示','Ctrl+U'],['ブックマーク マネージャー','Ctrl+Shift+O'],['タブを左右に移動','Ctrl+Shift+PageUp / PageDown'],['タスクマネージャー','Shift+Esc'],['全画面表示','F11'],['ズーム','Ctrl + / Ctrl - / Ctrl 0'],['設定','Ctrl+,'],['開発者ツール','F12']];
       var t=el('table',{class:'k'});rows.forEach(function(r){t.appendChild(el('tr',{'data-s':(r[0]+r[1]).toLowerCase()},[el('td',{text:r[0]}),el('td',{},[el('span',{class:'kbd',text:r[1]})])]))});
       return[sec('マウス',[set('マウスジェスチャー','右ボタンを押しながら ← 戻る / → 進む / ↑ 先頭 / ↓ 末尾 / ↓→ 閉じる / ↑↓ 更新',sw('MouseGestures'))]),sec('キーボードショートカット',[t])]}],
     ['translate','翻訳',function(){return[
