@@ -7,7 +7,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>MintLite</AssemblyName>
     <RootNamespace>MintLite</RootNamespace>
-    <Version>2.6.0</Version>
+    <Version>2.7.0</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Optimize>true</Optimize>

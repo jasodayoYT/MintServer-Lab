@@ -27,6 +27,7 @@ namespace MintLite
         public DateTime AudibleUntil = DateTime.MinValue;
         public DateTime Last = DateTime.Now;
         public bool Suspending, Filtered, Translating;
+        public bool HasInput; // 停止する直前に、入力中の内容があったか
         public DateTime RetrySuspendAt = DateTime.MinValue;
         public string CosmeticId;
         public System.Threading.CancellationTokenSource TransCts;
@@ -89,10 +90,20 @@ namespace MintLite
                 if (S.SuspendSeconds == 15) S.SuspendSeconds = 30;
                 fixedS = true;
             }
+            if (S.Ver < 8)
+            {
+                S.Ver = 8;
+                // 以前の標準値のままの人だけ、新しい標準値にする
+                if (S.SleepMinutes == 15) S.SleepMinutes = 5;
+                if (S.CacheMb == 64) S.CacheMb = 256;
+                fixedS = true;
+            }
             if (fixedS && !inPrivate) Store.Save("settings.json", S);
             LoadUi();
 
             PageResources.EnsureAll();
+            // 画面を組み立てている間に WebView2 の起動を進める(表示までの時間を縮める)
+            envTask = CreateEnvironmentAsync();
             Blocker.EnsureUserFile();
             Blocker.Load();
             Plugins.Load();
@@ -325,7 +336,9 @@ namespace MintLite
             base.WndProc(ref m);
         }
 
-        async Task InitAsync()
+        Task<CoreWebView2Environment> envTask;
+
+        Task<CoreWebView2Environment> CreateEnvironmentAsync()
         {
             try
             {
@@ -340,14 +353,24 @@ namespace MintLite
                     " --disable-speech-api" +
                     " --autoplay-policy=user-gesture-required" +
                     " --enable-features=UseEcoQoSForBackgroundProcess" +
-                    " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate" + (S.LightMode ? ",SpareRendererForSitePerProcess" : "");
+                    " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate,msWebOOUI,msPdfOOUI" + (S.LightMode ? ",SpareRendererForSitePerProcess" : "");
                 // 超軽量モード: 予備の描画プロセスを持たず、同じサイトは1プロセスにまとめ、JSエンジンはサイズ優先にする
-                if (S.LightMode) args += " --process-per-site --js-flags=--optimize-for-size"
+                if (S.LightMode && S.JsSizeFirst) args += " --js-flags=--optimize-for-size";
+                if (S.LightMode) args += " --process-per-site"
                     + " --mse-video-buffer-size-limit-mb=96 --mse-audio-buffer-size-limit-mb=6"; // 先読みする動画データの上限
                 if (!S.HardwareAccel) args += " --disable-gpu";
 
                 var opts = new CoreWebView2EnvironmentOptions(args, S.TranslateLang);
-                env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Store.Dir, "WebView2"), opts);
+                return CoreWebView2Environment.CreateAsync(null, Path.Combine(Store.Dir, "WebView2"), opts);
+            }
+            catch (Exception ex) { return Task.FromException<CoreWebView2Environment>(ex); }
+        }
+
+        async Task InitAsync()
+        {
+            try
+            {
+                env = await envTask;
 
                 if (!inPrivate && S.Restore && S.Tabs.Count > 0)
                 {

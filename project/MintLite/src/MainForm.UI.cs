@@ -104,8 +104,7 @@ namespace MintLite
                     if ((DateTime.Now - t.Last).TotalSeconds < 60) continue; // 切り替えたばかりのタブは残す
                     var w = t.Web;
                     if (t.Suspended) { w.Resume(); t.Suspended = false; }
-                    var check = w.ExecuteScriptAsync("Array.prototype.some.call(document.querySelectorAll('input:not([type=hidden]),textarea'),function(e){return e.value!==e.defaultValue})||!!(document.activeElement&&document.activeElement.isContentEditable)");
-                    if (await Task.WhenAny(check, Task.Delay(1500)) != check || check.Result != "false") continue;
+                    if (await HasInputAsync(w)) continue;
                     if (closing || t == cur || t.Web != w) continue;
                     DisposeWebView(t);
                     RefreshBar();
