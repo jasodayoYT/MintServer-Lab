@@ -145,14 +145,35 @@ rakuten-marketing.com linkshare.com accesstrade.net a8.net valuecommerce.com afb
             if (string.IsNullOrEmpty(url)) return "";
             int schemeEnd = url.IndexOf("://", StringComparison.Ordinal);
             if (schemeEnd < 0) return "";
+
             int start = schemeEnd + 3;
-            int end = url.Length;
+            int authorityEnd = url.Length;
             for (int i = start; i < url.Length; i++)
             {
                 char c = url[i];
-                if (c == '/' || c == ':' || c == '?' || c == '#') { end = i; break; }
+                if (c == '/' || c == '?' || c == '#') { authorityEnd = i; break; }
             }
-            return end > start ? url.Substring(start, end - start).ToLowerInvariant() : "";
+            if (authorityEnd <= start) return "";
+
+            // user:password@host の認証情報はホスト名に含めない。
+            int at = url.LastIndexOf('@', authorityEnd - 1, authorityEnd - start);
+            if (at >= start) start = at + 1;
+            if (start >= authorityEnd) return "";
+
+            // IPv6 リテラルは角括弧内にコロンを含むため、閉じ括弧までをホストとして扱う。
+            if (url[start] == '[')
+            {
+                int close = url.IndexOf(']', start);
+                if (close < 0 || close >= authorityEnd || close == start + 1) return "";
+                return url.Substring(start, close - start + 1).ToLowerInvariant();
+            }
+
+            int hostEnd = authorityEnd;
+            for (int i = start; i < authorityEnd; i++)
+            {
+                if (url[i] == ':') { hostEnd = i; break; } // ポート番号を除外
+            }
+            return hostEnd > start ? url.Substring(start, hostEnd - start).ToLowerInvariant() : "";
         }
 
         static bool MatchDomainSet(HashSet<string> set, string host)
@@ -194,6 +215,45 @@ rakuten-marketing.com linkshare.com accesstrade.net a8.net valuecommerce.com afb
             return h == "accounts.google.com" || h == "accounts.youtube.com" || h.EndsWith(".microsoftonline.com") || h == "login.live.com" || h.EndsWith(".apple.com") && h.StartsWith("appleid") || url.IndexOf("/oauth", StringComparison.OrdinalIgnoreCase) >= 0 || url.IndexOf("/signin", StringComparison.OrdinalIgnoreCase) >= 0 || url.IndexOf("/login", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        // Spotify Web Player の通信は複数のSpotify管理ドメイン/CDNへ分散する。
+        // Spotifyページ上だけで許可し、一般サイトでは通常のブロック規則を維持する。
+        static readonly string[] SpotifyServiceSuffixes =
+        {
+            "spotify.com", "scdn.co", "spotifycdn.com", "spotifycdn.net"
+        };
+
+        // Akamai 配信はSpotify専用ホストのみ許可する。akamaized.net全体は許可しない。
+        static readonly string[] SpotifyMediaHosts =
+        {
+            "audio-ak-spotify-com.akamaized.net",
+            "audio4-ak-spotify-com.akamaized.net",
+            "heads-ak-spotify-com.akamaized.net",
+            "heads4-ak-spotify-com.akamaized.net",
+            "video-akpcw-cdn-spotify-com.akamaized.net"
+        };
+
+        static bool HostEqualsOrIsSubdomain(string host, string suffix)
+        {
+            return host.Equals(suffix, StringComparison.OrdinalIgnoreCase) ||
+                (host.Length > suffix.Length && host.EndsWith("." + suffix, StringComparison.OrdinalIgnoreCase));
+        }
+
+        static bool IsSpotifyWebPlayerPage(string pageHost)
+        {
+            return string.Equals(pageHost, "open.spotify.com", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(pageHost, "accounts.spotify.com", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static bool IsSpotifyWebPlayerRequest(string host, string pageHost)
+        {
+            if (!IsSpotifyWebPlayerPage(pageHost)) return false;
+            for (int i = 0; i < SpotifyServiceSuffixes.Length; i++)
+                if (HostEqualsOrIsSubdomain(host, SpotifyServiceSuffixes[i])) return true;
+            for (int i = 0; i < SpotifyMediaHosts.Length; i++)
+                if (string.Equals(host, SpotifyMediaHosts[i], StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
         public static bool IsBlocked(string url, string pageHost)
         {
             if (string.IsNullOrEmpty(url)) return false;
@@ -215,6 +275,10 @@ rakuten-marketing.com linkshare.com accesstrade.net a8.net valuecommerce.com afb
             if ((verdict & 1) != 0) return false;
             for (int i = 0; i < allowPatterns.Length; i++)
                 if (url.IndexOf(allowPatterns[i], StringComparison.OrdinalIgnoreCase) >= 0) return false;
+
+            // Spotify Web Playerの認証/API/CDNはブロックリスト対象でも再生に必要。
+            // ページがSpotifyのときだけ、Spotify所有ドメインとSpotify専用CDNを許可する。
+            if (IsSpotifyWebPlayerRequest(host, pageHost)) return false;
 
             bool sameOrigin = !string.IsNullOrEmpty(pageHost) &&
                 (host == pageHost || host.EndsWith("." + pageHost, StringComparison.Ordinal));

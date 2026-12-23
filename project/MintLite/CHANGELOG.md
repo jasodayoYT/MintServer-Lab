@@ -1,5 +1,15 @@
 # MintLite 更新履歴
 
+## 2.7.1 — Spotify Web Playerとの互換性修正
+
+- 広告・トラッカーブロックON時にSpotifyの認証・API・楽曲配信通信が遮断される問題を修正。
+- Spotify Web Playerのページ上だけSpotify管理ドメインとSpotify専用CDNを許可し、一般サイトでは引き続きブロック。
+- AkamaiはSpotify専用ホストだけを許可し、他のAkamai配信は引き続きブロック。
+- Windows CIにSpotify通信の許可・遮断回帰テストを追加。
+- CI性能比較の基準を、最新の過去の安定版リリースから自動選択するよう修正。
+- URLホスト抽出が認証情報付きURLおよびIPv6アドレスを誤処理する問題を修正。
+
+
 ## 2.7.0 — 読み込みの高速化と専有メモリの削減
 
 - WebView2 の起動を画面の準備と並行して始める
