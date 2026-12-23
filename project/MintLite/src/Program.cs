@@ -123,6 +123,35 @@ namespace MintLite
                     Check("allow normal " + i, !Blocker.IsBlocked("https://example.org/app.js", "example.com"));
                     Check("allow login " + i, !Blocker.IsBlocked("https://accounts.google.com/signin", "example.com"));
                 }
+
+                // Spotify のWeb Playerが使う通信先が、ユーザーのブロックリストにあっても
+                // プレイヤー上では許可し、それ以外のサイトでは従来どおりブロックする。
+                string blocklistPath = Path.Combine(Store.Dir, "blocklist.txt");
+                bool hadBlocklist = File.Exists(blocklistPath);
+                string oldBlocklist = hadBlocklist ? File.ReadAllText(blocklistPath, Encoding.UTF8) : null;
+                try
+                {
+                    File.WriteAllText(blocklistPath,
+                        "spotify.com\\r\\nscdn.co\\r\\nspotifycdn.com\\r\\nspotifycdn.net\\r\\nakamaized.net\\r\\nads.example.test\\r\\n",
+                        new UTF8Encoding(false));
+                    Blocker.Load();
+                    Check("Spotify API allowed on Web Player", !Blocker.IsBlocked("https://api.spotify.com/v1/me", "open.spotify.com"));
+                    Check("Spotify auth allowed on Web Player", !Blocker.IsBlocked("https://accounts.spotify.com/authorize", "open.spotify.com"));
+                    Check("Spotify player API allowed on Web Player", !Blocker.IsBlocked("https://spclient.wg.spotify.com/metadata/4", "open.spotify.com"));
+                    Check("Spotify audio CDN allowed on Web Player", !Blocker.IsBlocked("https://audio-fa.scdn.co/audio/track", "open.spotify.com"));
+                    Check("Spotify CDN allowed on Web Player", !Blocker.IsBlocked("https://open.spotifycdn.com/assets/player.js", "open.spotify.com"));
+                    Check("Spotify audio Akamai host allowed on Web Player", !Blocker.IsBlocked("https://audio-ak-spotify-com.akamaized.net/audio/track", "open.spotify.com"));
+                    Check("Spotify heads Akamai host allowed on Web Player", !Blocker.IsBlocked("https://heads4-ak-spotify-com.akamaized.net/audio/track", "open.spotify.com"));
+                    Check("unrelated Akamai host remains blocked", Blocker.IsBlocked("https://unrelated.akamaized.net/resource", "open.spotify.com"));
+                    Check("Spotify CDN remains blockable on other sites", Blocker.IsBlocked("https://audio-ak-spotify-com.akamaized.net/audio/track", "example.org"));
+                    Check("unrelated ads remain blocked on Spotify", Blocker.IsBlocked("https://ads.example.test/ad.js", "open.spotify.com"));
+                }
+                finally
+                {
+                    if (hadBlocklist) File.WriteAllText(blocklistPath, oldBlocklist ?? "", Encoding.UTF8);
+                    else if (File.Exists(blocklistPath)) File.Delete(blocklistPath);
+                    Blocker.Load();
+                }
             }
             else if (mode == "--selftest-translate")
             {
