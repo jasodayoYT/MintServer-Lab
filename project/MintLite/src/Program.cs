@@ -132,7 +132,7 @@ namespace MintLite
                 try
                 {
                     File.WriteAllText(blocklistPath,
-                        "spotify.com\\r\\nscdn.co\\r\\nspotifycdn.com\\r\\nspotifycdn.net\\r\\nakamaized.net\\r\\nads.example.test\\r\\n",
+                        string.Join(Environment.NewLine, new[] { "spotify.com", "scdn.co", "spotifycdn.com", "spotifycdn.net", "akamaized.net", "ads.example.test" }) + Environment.NewLine,
                         new UTF8Encoding(false));
                     Blocker.Load();
                     Check("Spotify API allowed on Web Player", !Blocker.IsBlocked("https://api.spotify.com/v1/me", "open.spotify.com"));
