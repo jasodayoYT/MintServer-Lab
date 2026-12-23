@@ -103,7 +103,7 @@ namespace MintLite
             {
                 var r = new Rectangle(1, 1, Width - 3, Height - 3);
                 var fill = down ? th.DownBg : th.HoverBg;
-                using (var p = Gfx.Round(r, r.Height / 2)) using (var b = new SolidBrush(Color.FromArgb(down ? 255 : (int)(255 * Math.Max(0f, Math.Min(1f, glow))), fill))) g.FillPath(b, p);
+                using (var p = Gfx.Round(r, 10)) using (var b = new SolidBrush(Color.FromArgb(down ? 255 : (int)(255 * Math.Max(0f, Math.Min(1f, glow))), fill))) g.FillPath(b, p);
             }
             Color c = Enabled ? ForeColor : (th.IsDark ? DisabledDark : DisabledLight);
             if (Painter != null)
@@ -184,11 +184,12 @@ namespace MintLite
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent != null ? Parent.BackColor : Color.White);
             var r = new Rectangle(1, 1, Width - 3, Height - 3);
-            using (var p = Gfx.Round(r, r.Height / 2))
+            using (var p = Gfx.Round(r, 13))
             using (var b = new SolidBrush(BackColor))
             {
                 g.FillPath(b, p);
                 if (ring > 0.01f) using (var pen = new Pen(Color.FromArgb((int)(255 * Math.Min(1f, ring)), focusBorder), 2f)) g.DrawPath(pen, p);
+                else using (var pen = new Pen(ThemePalette.Current.Border, 1f)) g.DrawPath(pen, p);
             }
         }
     }
@@ -225,7 +226,7 @@ namespace MintLite
                 if (x + w > Width - 12) break;
                 var r = new Rectangle(x, 4, w, Height - 9);
                 rects.Add(r);
-                if (i == hover) using (var p = Gfx.Round(r, r.Height / 2)) using (var b = new SolidBrush(Color.FromArgb((int)(255 * Math.Max(0f, Math.Min(1f, glow))), th.HoverBg))) g.FillPath(b, p);
+                if (i == hover) using (var p = Gfx.Round(r, 9)) using (var b = new SolidBrush(Color.FromArgb((int)(255 * Math.Max(0f, Math.Min(1f, glow))), th.HoverBg))) g.FillPath(b, p);
                 TextRenderer.DrawText(g, label, Font, r, th.TextNormal, Gfx.Center);
                 x += w + 4;
             }
@@ -308,10 +309,18 @@ namespace MintLite
             Animate(m);
             return m;
         }
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
         static void Animate(ToolStripDropDown d)
         {
             d.Opening += (s, e) => { if (Anim.Enabled) d.Opacity = 0; };
-            d.Opened += (s, e) => Anim.Run(d, 120, k => d.Opacity = k);
+            d.Opened += (s, e) =>
+            {
+                // Windows 11 ではメニューの角を丸くする(対応していない Windows では何も起きない)
+                try { int round = 2; DwmSetWindowAttribute(d.Handle, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref round, 4); } catch { }
+                Anim.Run(d, 120, k => d.Opacity = k);
+            };
         }
 
         public static void Style(ToolStripItem i, ThemePalette th)

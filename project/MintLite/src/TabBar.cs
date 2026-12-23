@@ -147,14 +147,19 @@ namespace MintLite
             {
                 for (int i = 0; i < Titles.Count; i++)
                 {
-                    var r = TabRect(i);
+                    var full = TabRect(i);
+                    // 当たり判定は TabRect のまま、見た目だけ少し内側の浮いた形にする
+                    var r = Vertical ? full : new Rectangle(full.X + 2, full.Y, Math.Max(4, full.Width - 4), full.Height - 5);
                     bool act = i == Active, pin = IsPinned(i);
                     if (act)
                     {
                         float s = 1f;
                         if (i < Ids.Count && !sel.TryGetValue(Ids[i], out s)) s = 1f;
-                        using (var p = Vertical ? Gfx.Round(r, 8) : Gfx.TopRound(r, 12))
-                        using (var sb = new SolidBrush(Color.FromArgb((int)(255 * Math.Max(0.25f, Math.Min(1f, s))), Theme.ActiveTabBg))) g.FillPath(sb, p);
+                        int alpha = (int)(255 * Math.Max(0.25f, Math.Min(1f, s)));
+                        using (var p = Gfx.Round(r, 11))
+                        using (var sb = new SolidBrush(Color.FromArgb(alpha, Theme.ActiveTabBg)))
+                        using (var edge = new Pen(Color.FromArgb(alpha, Theme.Border)))
+                        { g.FillPath(sb, p); g.DrawPath(edge, p); }
                     }
                     else
                     {
@@ -162,11 +167,10 @@ namespace MintLite
                         if (i < Ids.Count) glow.TryGetValue(Ids[i], out a);
                         if (a > 0.02f)
                         {
-                            var hr = Vertical ? r : new Rectangle(r.X + 2, r.Y + 2, r.Width - 4, r.Height - 6);
-                            using (var p = Gfx.Round(hr, 9)) using (var fade = new SolidBrush(Color.FromArgb((int)(255 * a), Theme.HoverTabBg))) g.FillPath(fade, p);
+                            using (var p = Gfx.Round(r, 11)) using (var fade = new SolidBrush(Color.FromArgb((int)(255 * a), Theme.HoverTabBg))) g.FillPath(fade, p);
                         }
                         if (!Vertical && i + 1 != Active && i + 1 < Titles.Count && i != hover && i + 1 != hover)
-                            g.DrawLine(sepPen, r.Right, r.Top + 9, r.Right, r.Bottom - 9);
+                            g.DrawLine(sepPen, full.Right, r.Top + 9, full.Right, r.Bottom - 9);
                     }
 
                     var gc = i < GroupColors.Count ? GroupColors[i] : Color.Empty;
@@ -179,7 +183,7 @@ namespace MintLite
                     bool sleep = i < Sleeping.Count && Sleeping[i];
                     int audio = i < Audio.Count ? Audio[i] : 0;
                     Color tc = sleep ? Theme.TextSub : (act ? Theme.TextActive : Theme.TextNormal);
-                    bool showClose = !pin && r.Width >= 72 && (act || i == hover);
+                    bool showClose = !pin && full.Width >= 72 && (act || i == hover);
                     int left = r.Left + 12, right = r.Right - (showClose ? 30 : 10);
                     if (audio != 0 && !pin) right -= 18;
                     if (pin)

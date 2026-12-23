@@ -77,3 +77,17 @@ a,.badge,.ntab,.todo,.wd,.tcard{transition:background .15s,color .15s,border-col
 .tcard:hover{transform:translateY(-2px)}
 .tcard:active,.ntab:active,.tile:active{transform:scale(.96)}
 html.noanim *,html.noanim *:before,html.noanim *:after{animation:none!important;transition:none!important}
+
+/* 2.8.1: 新しいデザイン(色は変数のまま。形と余白だけを変える) */
+:root{--r:18px}
+.page{padding-top:48px}
+.page h1{font-size:30px;letter-spacing:-.5px}
+.card{border:1px solid var(--line);box-shadow:none}
+.card:hover{box-shadow:var(--shadow)}
+.list{border:0;box-shadow:none;background:none;overflow:visible;gap:8px}
+.list .item,.list .item:first-child{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:13px 18px}
+.list .item:hover{background:var(--bg2);transform:translateY(-1px);box-shadow:var(--shadow)}
+.btn{border-radius:12px}
+.badge{border-radius:8px}
+.search-in{border-radius:14px}
+.toast{border-radius:14px;box-shadow:var(--shadow2)}

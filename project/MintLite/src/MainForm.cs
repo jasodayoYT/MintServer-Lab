@@ -147,7 +147,15 @@ namespace MintLite
             Controls.Add(bar);
             Controls.Add(toolbar);
             suggest.Visible = false;
-            suggest.BorderStyle = BorderStyle.FixedSingle;
+            suggest.BorderStyle = BorderStyle.None;
+            suggest.DrawMode = DrawMode.OwnerDrawFixed;
+            suggest.ItemHeight = 34;
+            suggest.DrawItem += DrawSuggestItem;
+            suggest.SizeChanged += (s, e) =>
+            {
+                if (suggest.Width < 20 || suggest.Height < 20) return;
+                using (var p = Gfx.Round(new Rectangle(0, 0, suggest.Width, suggest.Height), 14)) suggest.Region = new Region(p);
+            };
             suggest.Font = AppFonts.UI(10f);
             suggest.Click += (s, e) => PickSuggest();
             Controls.Add(suggest);
@@ -194,9 +202,7 @@ namespace MintLite
                     e.SuppressKeyPress = true;
                     if (suggest.Visible && suggest.SelectedIndex >= 0 && suggest.SelectedIndex < suggestUrls.Count)
                     {
-                        string u = suggestUrls[suggest.SelectedIndex];
-                        suggest.Visible = false;
-                        Go(u);
+                        PickSuggest();
                     }
                     else { suggest.Visible = false; Go(addr.Text); }
                 }
@@ -1110,7 +1116,8 @@ namespace MintLite
             {
                 string u = suggestUrls[suggest.SelectedIndex];
                 suggest.Visible = false;
-                Go(u);
+                if (u.StartsWith("calc:", StringComparison.Ordinal)) CopyResult(u.Substring(5));
+                else Go(u);
             }
         }
 

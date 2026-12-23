@@ -31,3 +31,16 @@ body{overflow-y:scroll}
 .hl{outline:2px solid var(--blue);border-radius:12px}
 table.k{width:100%;border-collapse:collapse}table.k td{padding:7px 18px;border-top:1px solid var(--line)}table.k tr:first-child td{border-top:0}
 @media (max-width:760px){.layout{flex-direction:column}#nav{position:static;width:auto;flex-direction:row;flex-wrap:wrap}}
+
+/* 2.8.1 */
+.top{padding:18px 32px}
+.layout{gap:32px;padding-top:28px}
+#nav{width:220px;padding:10px;border:1px solid var(--line);border-radius:18px;background:var(--card)}
+#nav button{position:relative;border-radius:12px;padding:10px 16px;transition:background .15s,color .15s}
+#nav button.on:before{content:"";position:absolute;left:5px;top:11px;bottom:11px;width:3px;border-radius:3px;background:var(--blue)}
+#main h2{font-size:22px}
+.sec h3{font-size:14px;margin-top:24px}
+.grp{border:0;background:none;overflow:visible;display:flex;flex-direction:column;gap:8px}
+.set,.set:first-child{border:1px solid var(--line);border-radius:14px;background:var(--card)}
+table.k{border:1px solid var(--line);border-radius:14px;background:var(--card)}
+@media (max-width:760px){#nav{width:auto}}

@@ -89,6 +89,20 @@ namespace MintLite
             }
         }
 
+        // ---------------------------------------------------------- アドレスバーの候補の描画
+
+        void DrawSuggestItem(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= suggest.Items.Count) return;
+            var g = e.Graphics;
+            using (var bg = new SolidBrush(theme.MenuBg)) g.FillRectangle(bg, e.Bounds);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            if ((e.State & DrawItemState.Selected) != 0)
+                using (var p = Gfx.Round(new Rectangle(e.Bounds.X + 6, e.Bounds.Y + 2, e.Bounds.Width - 12, e.Bounds.Height - 4), 9))
+                using (var b = new SolidBrush(theme.HoverBg)) g.FillPath(b, p);
+            TextRenderer.DrawText(g, Convert.ToString(suggest.Items[e.Index]), suggest.Font, new Rectangle(e.Bounds.X + 18, e.Bounds.Y, e.Bounds.Width - 30, e.Bounds.Height), theme.TextActive, Gfx.LeftEllipsis);
+        }
+
         // ---------------------------------------------------------- ホームボタン
 
         readonly IconButton homeBtn = new IconButton("⌂", 11f, "\uE80F");

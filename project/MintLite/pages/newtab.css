@@ -82,3 +82,22 @@ body.has-bg .modal .card{background:var(--card)}
 .bgrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .bgrow input[type=range]{flex:1;min-width:120px;accent-color:var(--blue)}
 body.has-bg{min-height:100vh}
+
+/* 2.8.1 */
+.wrap{padding-top:9vh}
+#q{border-radius:18px;border-color:var(--line);box-shadow:none}
+#q:hover,#q:focus{border-color:var(--line);box-shadow:var(--shadow2)}
+#q:focus{border-color:var(--blue)}
+#sug{border-radius:16px;border:1px solid var(--line);padding:6px}
+#sug li{border-radius:10px;padding:8px 16px}
+.tiles{gap:12px}
+.tile{border:1px solid var(--line);border-radius:18px;background:var(--card)}
+.tile .fav{border-radius:14px}
+.tile.add{border-style:dashed;background:none}
+.cards .card{border-radius:20px}
+.ch{padding-bottom:6px;border-bottom:1px solid var(--line)}
+.wd{border-radius:10px}
+.ntab{border-radius:8px}
+.mbox{border-radius:20px}
+body.has-bg .tile.add{background:color-mix(in srgb,var(--card) 82%,transparent)}
+body.has-bg .tile,body.has-bg .card.w{border-color:transparent}
