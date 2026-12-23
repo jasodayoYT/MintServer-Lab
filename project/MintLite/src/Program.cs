@@ -118,6 +118,12 @@ namespace MintLite
                 PluginData.DeleteData("selftest-a");
                 Check("host extraction with URL credentials", Blocker.ExtractHost("https://user:pass@example.com:443/path") == "example.com");
                 Check("host extraction with IPv6 address", Blocker.ExtractHost("https://[2001:db8::1]:443/path") == "[2001:db8::1]");
+                Check("Spotify player tab is kept alive", MainForm.IsSpotifyProtectedHost("open.spotify.com"));
+                Check("Spotify player subdomain is kept alive", MainForm.IsSpotifyProtectedHost("player.open.spotify.com"));
+                Check("Spotify account tab is kept alive", MainForm.IsSpotifyProtectedHost("accounts.spotify.com"));
+                Check("Spotify host matching is case insensitive", MainForm.IsSpotifyProtectedHost("OPEN.SPOTIFY.COM"));
+                Check("unrelated sites remain eligible for suspension", !MainForm.IsSpotifyProtectedHost("example.org"));
+                Check("lookalike Spotify host is not protected", !MainForm.IsSpotifyProtectedHost("evilopen.spotify.com"));
 
                 Blocker.Load();
                 for (int i = 0; i < 2; i++) // 2回目はキャッシュからの判定
