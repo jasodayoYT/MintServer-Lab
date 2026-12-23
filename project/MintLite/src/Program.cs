@@ -116,6 +116,9 @@ namespace MintLite
                 string red = PluginData.Redact("GET https://a.example/x?token=abc token: abcdef Cookie=zzz");
                 Check("plugin log redacted", red.IndexOf("abc") < 0 && red.IndexOf("zzz") < 0 && red.IndexOf("http") < 0);
                 PluginData.DeleteData("selftest-a");
+                Check("host extraction with URL credentials", Blocker.ExtractHost("https://user:pass@example.com:443/path") == "example.com");
+                Check("host extraction with IPv6 address", Blocker.ExtractHost("https://[2001:db8::1]:443/path") == "[2001:db8::1]");
+
                 Blocker.Load();
                 for (int i = 0; i < 2; i++) // 2回目はキャッシュからの判定
                 {
