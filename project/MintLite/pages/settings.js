@@ -71,7 +71,7 @@
         set('いまの使用メモリ','タスクマネージャーの「メモリ」に近い値',[el('b',{text:(info.memMb||0)+' MB'}),btn('未使用メモリを解放','trimMemory')])]),
       sec('バックグラウンドのタブ',[
         set('使っていないタブを一時停止','CPUを使わない状態にします',num('SuspendSeconds',5,3600,'秒後')),
-        set('さらに放置したタブをスリープ','タブのメモリを解放します(選ぶと再読み込み)',[sw('Sleep'),num('SleepMinutes',1,720,'分後')]),
+        set('さらに放置したタブをスリープ','タブのメモリを解放します(選ぶと再読み込み)。入力中の内容があるタブは残します',[sw('Sleep'),num('SleepMinutes',1,720,'分後')]),
         set('音や動画の再生中はスリープ・停止しない','音が出ているタブ(ミュートしたタブも含む)は止めません。音のない動画は対象外です',sw('KeepMediaAlive'))]),
       sec('メモリを低く保つ',[
         set('メモリ維持','PCのメモリが少なくなったときに、裏のタブを早めに停止します。標準: 使用率90%以上 / 強力: 75%以上',sel('MemoryKeeper',[['off','オフ'],['standard','標準(推奨)'],['strong','強力']])),
@@ -83,7 +83,7 @@
         set('ハードウェアアクセラレーション','オフにするとGPU不具合を避けられます(再起動で反映)',sw('HardwareAccel')),
         set('リンクにマウスを乗せて先読み','速くなりますが通信とメモリが増えます',sw('HoverPrefetch'))])]}],
     ['controls','操作',function(){
-      var rows=[['新しいタブ / 閉じる','Ctrl+T / Ctrl+W'],['閉じたタブを開く','Ctrl+Shift+T'],['アドレスバー','Ctrl+L / F6'],['タブを検索','Ctrl+Shift+A'],['履歴 / ダウンロード','Ctrl+H / Ctrl+J'],['ソースを表示','Ctrl+U'],['タスクマネージャー','Shift+Esc'],['全画面表示','F11'],['ズーム','Ctrl + / Ctrl - / Ctrl 0'],['設定','Ctrl+,'],['開発者ツール','F12']];
+      var rows=[['新しいタブ / 閉じる','Ctrl+T / Ctrl+W'],['閉じたタブを開く','Ctrl+Shift+T'],['アドレスバー','Ctrl+L / F6'],['タブを検索','Ctrl+Shift+A'],['履歴 / ダウンロード','Ctrl+H / Ctrl+J'],['ソースを表示','Ctrl+U'],['ブックマーク マネージャー','Ctrl+Shift+O'],['タブを左右に移動','Ctrl+Shift+PageUp / PageDown'],['タスクマネージャー','Shift+Esc'],['全画面表示','F11'],['ズーム','Ctrl + / Ctrl - / Ctrl 0'],['設定','Ctrl+,'],['開発者ツール','F12']];
       var t=el('table',{class:'k'});rows.forEach(function(r){t.appendChild(el('tr',{'data-s':(r[0]+r[1]).toLowerCase()},[el('td',{text:r[0]}),el('td',{},[el('span',{class:'kbd',text:r[1]})])]))});
       return[sec('マウス',[set('マウスジェスチャー','右ボタンを押しながら ← 戻る / → 進む / ↑ 先頭 / ↓ 末尾 / ↓→ 閉じる / ↑↓ 更新',sw('MouseGestures'))]),sec('キーボードショートカット',[t])]}],
     ['translate','翻訳',function(){return[

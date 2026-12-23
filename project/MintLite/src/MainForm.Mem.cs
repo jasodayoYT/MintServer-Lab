@@ -112,6 +112,8 @@ namespace MintLite
             t.Suspending = true;
             try
             {
+                t.HasInput = await HasInputAsync(w); // 停止中はページが変わらないので、ここで調べておく
+                if (closing || t.Closed || t.Web != w || IsOnScreen(t)) return false;
                 t.Ctl.IsVisible = false; // 非表示にしてからでないと停止できない
                 bool ok = await w.TrySuspendAsync();
                 if (closing || t.Closed || t.Web != w) return false;
@@ -132,13 +134,27 @@ namespace MintLite
             finally { t.Suspending = false; }
         }
 
+        const string InputCheckScript = "Array.prototype.some.call(document.querySelectorAll('input:not([type=hidden]),textarea'),function(e){return e.value!==e.defaultValue})||!!(document.activeElement&&document.activeElement.isContentEditable)";
+
+        /// <summary>入力中の内容があるか。調べられないときは「ある」とみなして残す。</summary>
+        static async Task<bool> HasInputAsync(CoreWebView2 w)
+        {
+            try
+            {
+                var check = w.ExecuteScriptAsync(InputCheckScript);
+                if (await Task.WhenAny(check, Task.Delay(1500)) != check) return true;
+                return await check != "false";
+            }
+            catch { return true; }
+        }
+
         /// <summary>タブの WebView2 を破棄する(タブを閉じる・スリープ・手動解放で共通)</summary>
         void DisposeWebView(Tab t)
         {
             CancelTranslation(t);
             var c = t.Ctl;
             ForgetWorlds(t.Web);
-            t.Ctl = null; t.Web = null; t.Suspended = false; t.Filtered = false; t.CosmeticId = null; t.Busy = false;
+            t.Ctl = null; t.Web = null; t.Suspended = false; t.HasInput = false; t.Filtered = false; t.CosmeticId = null; t.Busy = false;
             if (c != null) { try { c.Close(); } catch (Exception ex) { Log.Error("close-webview", ex); } }
         }
 
@@ -157,7 +173,16 @@ namespace MintLite
                     if (t == cur || t.Closed || t.Ctl == null || t.Busy || t.Creating || t.Suspending) continue;
                     var idleSec = (now - t.Last).TotalSeconds;
                     if (idleSec < S.SuspendSeconds || MediaRecent(t)) continue;
-                    if (S.Sleep && !t.Pinned && idleSec >= S.SleepMinutes * 60) { DisposeWebView(t); changed = true; continue; }
+                    if (S.Sleep && !t.Pinned && idleSec >= S.SleepMinutes * 60)
+                    {
+                        if (t.Suspended && t.HasInput) continue; // 入力中の内容は消さない
+                        var w = t.Web;
+                        if (t.Suspended || !await HasInputAsync(w))
+                        {
+                            if (!closing && t != cur && t.Web == w) { DisposeWebView(t); changed = true; }
+                            continue;
+                        }
+                    }
                     if (await SuspendTabAsync(t)) changed = true;
                 }
                 if (changed) RefreshBar();
@@ -181,7 +206,7 @@ namespace MintLite
                 hasBackground = true;
                 double due = double.MaxValue;
                 if (!t.Suspended) due = S.SuspendSeconds - (now - t.Last).TotalSeconds;
-                else if (S.Sleep && !t.Pinned) due = S.SleepMinutes * 60 - (now - t.Last).TotalSeconds;
+                else if (S.Sleep && !t.Pinned && !t.HasInput) due = S.SleepMinutes * 60 - (now - t.Last).TotalSeconds;
                 if (due <= 0 && (MediaRecent(t) || t.Busy || now < t.RetrySuspendAt)) due = 60; // 今は止められないので後でもう一度
                 next = Math.Min(next, due);
             }
@@ -203,7 +228,7 @@ namespace MintLite
             bool changed = false;
             foreach (var t in live.Skip(Math.Max(0, S.MaxLiveTabs - 1)))
             {
-                if (t.Pinned || t.Busy || t.Creating || t.Suspending || MediaRecent(t)) continue;
+                if (t.Pinned || t.Busy || t.Creating || t.Suspending || (t.Suspended && t.HasInput) || MediaRecent(t)) continue;
                 DisposeWebView(t); changed = true;
             }
             if (changed) RefreshBar();

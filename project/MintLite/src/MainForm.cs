@@ -27,6 +27,7 @@ namespace MintLite
         public DateTime AudibleUntil = DateTime.MinValue;
         public DateTime Last = DateTime.Now;
         public bool Suspending, Filtered, Translating;
+        public bool HasInput; // 停止する直前に、入力中の内容があったか
         public DateTime RetrySuspendAt = DateTime.MinValue;
         public string CosmeticId;
         public System.Threading.CancellationTokenSource TransCts;
@@ -50,7 +51,7 @@ namespace MintLite
         ThemePalette theme;
 
         readonly TabBar bar = new TabBar();
-        readonly Panel toolbar = new Panel();
+        readonly CaptionPanel toolbar = new CaptionPanel();
         readonly BookmarkBar bmBar = new BookmarkBar();
         readonly Panel content = new Panel();
         readonly IconButton back = new IconButton("←", 11f, "\uE72B"), fwd = new IconButton("→", 11f, "\uE72A"), reload = new IconButton("↻", 11f, "\uE72C");
@@ -89,10 +90,20 @@ namespace MintLite
                 if (S.SuspendSeconds == 15) S.SuspendSeconds = 30;
                 fixedS = true;
             }
+            if (S.Ver < 8)
+            {
+                S.Ver = 8;
+                // 以前の標準値のままの人だけ、新しい標準値にする
+                if (S.SleepMinutes == 15) S.SleepMinutes = 5;
+                if (S.CacheMb == 64) S.CacheMb = 256;
+                fixedS = true;
+            }
             if (fixedS && !inPrivate) Store.Save("settings.json", S);
             LoadUi();
 
             PageResources.EnsureAll();
+            // 画面を組み立てている間に WebView2 の起動を進める(表示までの時間を縮める)
+            envTask = CreateEnvironmentAsync();
             Blocker.EnsureUserFile();
             Blocker.Load();
             Plugins.Load();
@@ -115,6 +126,8 @@ namespace MintLite
             addr.Font = AppFonts.UI(11f);
             addr.BorderStyle = BorderStyle.None;
             toolbar.Paint += PaintToolbar;
+            vMax.NonClient = true;
+            toolbar.PassThrough = p => vMax.Visible && vMax.Bounds.Contains(p);
 
             bmBar.Items = BM;
             bmBar.Visible = S.ShowBookmarksBar;
@@ -282,6 +295,7 @@ namespace MintLite
         {
             const int WM_NCCALCSIZE = 0x0083;
             const int WM_NCHITTEST = 0x0084;
+            if (HandleMaxButton(ref m)) return;
             if (m.Msg == WM_NCCALCSIZE && m.WParam != IntPtr.Zero)
             {
                 if (fsActive) { m.Result = IntPtr.Zero; return; }
@@ -299,7 +313,7 @@ namespace MintLite
                 base.WndProc(ref m);
                 if (WindowState != FormWindowState.Maximized && !fsActive && (int)m.Result == 1)
                 {
-                    Point pt = PointToClient(new Point(m.LParam.ToInt32() & 0xFFFF, m.LParam.ToInt32() >> 16));
+                    Point pt = PointToClient(ScreenPoint(m.LParam));
                     const int grip = 8;
                     bool l = pt.X < grip, r = pt.X >= Width - grip, t = pt.Y < grip, b = pt.Y >= Height - grip;
                     if (t && l) { m.Result = (IntPtr)13; return; }
@@ -314,7 +328,7 @@ namespace MintLite
                 }
                 else if (WindowState == FormWindowState.Maximized && (int)m.Result == 1 && !S.VerticalTabs)
                 {
-                    Point pt = PointToClient(new Point(m.LParam.ToInt32() & 0xFFFF, m.LParam.ToInt32() >> 16));
+                    Point pt = PointToClient(ScreenPoint(m.LParam));
                     if (pt.Y < bar.Height + Padding.Top) { m.Result = (IntPtr)2; return; }
                 }
                 return;
@@ -322,7 +336,9 @@ namespace MintLite
             base.WndProc(ref m);
         }
 
-        async Task InitAsync()
+        Task<CoreWebView2Environment> envTask;
+
+        Task<CoreWebView2Environment> CreateEnvironmentAsync()
         {
             try
             {
@@ -337,14 +353,24 @@ namespace MintLite
                     " --disable-speech-api" +
                     " --autoplay-policy=user-gesture-required" +
                     " --enable-features=UseEcoQoSForBackgroundProcess" +
-                    " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate" + (S.LightMode ? ",SpareRendererForSitePerProcess" : "");
+                    " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate,msWebOOUI,msPdfOOUI" + (S.LightMode ? ",SpareRendererForSitePerProcess" : "");
                 // 超軽量モード: 予備の描画プロセスを持たず、同じサイトは1プロセスにまとめ、JSエンジンはサイズ優先にする
-                if (S.LightMode) args += " --process-per-site --js-flags=--optimize-for-size"
+                if (S.LightMode && S.JsSizeFirst) args += " --js-flags=--optimize-for-size";
+                if (S.LightMode) args += " --process-per-site"
                     + " --mse-video-buffer-size-limit-mb=96 --mse-audio-buffer-size-limit-mb=6"; // 先読みする動画データの上限
                 if (!S.HardwareAccel) args += " --disable-gpu";
 
                 var opts = new CoreWebView2EnvironmentOptions(args, S.TranslateLang);
-                env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Store.Dir, "WebView2"), opts);
+                return CoreWebView2Environment.CreateAsync(null, Path.Combine(Store.Dir, "WebView2"), opts);
+            }
+            catch (Exception ex) { return Task.FromException<CoreWebView2Environment>(ex); }
+        }
+
+        async Task InitAsync()
+        {
+            try
+            {
+                env = await envTask;
 
                 if (!inPrivate && S.Restore && S.Tabs.Count > 0)
                 {
@@ -716,6 +742,7 @@ namespace MintLite
                 string cmd = Convert.ToString(msg["cmd"]);
 
                 if (HandleExtraMessage(t, cmd, msg)) { }
+                else if (HandleBookmarkMessage(t.Web, cmd, msg)) { }
                 else if (cmd == "navigate" && msg.ContainsKey("query")) Go(Convert.ToString(msg["query"]));
                 else if (cmd == "getNewTabData")
                 {
@@ -1084,6 +1111,8 @@ namespace MintLite
             if ((ctrl && k == Keys.L) || k == Keys.F6 || (alt && k == Keys.D)) { FocusAddr(); return true; }
             if (ctrl && k == Keys.B && shift) { S.ShowBookmarksBar = !S.ShowBookmarksBar; bmBar.Visible = S.ShowBookmarksBar; toolbar.Invalidate(); return true; }
             if (ctrl && k == Keys.D) { ToggleBookmark(); return true; }
+            if (ctrl && shift && k == Keys.O) { OpenOrFocusPage(BookmarksUrl, "ブックマーク"); return true; }
+            if (ctrl && shift && (k == Keys.PageUp || k == Keys.PageDown)) { MoveCurrentTab(k == Keys.PageUp ? -1 : 1); return true; }
             if (ctrl && k == Keys.H) { OpenOrFocusPage("https://mint.local/history.html", "履歴"); return true; }
             if (ctrl && k == Keys.J) { OpenOrFocusPage("https://mint.local/downloads.html", "ダウンロード"); return true; }
             if (ctrl && k == Keys.P) { if (cur != null && cur.Web != null) cur.Web.ShowPrintUI(); return true; }

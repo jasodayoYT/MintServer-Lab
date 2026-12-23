@@ -42,7 +42,17 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         hits.append((time.time(), self.path))
         kind, body, extra = "text/html; charset=utf-8", b"ok", {}
-        if self.path.startswith("/p?n="):
+        if self.path.startswith("/heavy"):
+            tags = "".join('<script src="/asset?i=%d"></script>' % i for i in range(120))
+            body = ("<!doctype html><meta charset=utf-8><title>heavy</title><body>" + tags +
+                    "<script>var a=[];for(var i=0;i<400000;i++)a.push({i:i,s:'v'+i});"
+                    "a.sort(function(x,y){return x.s<y.s?-1:1});fetch('/done?'+Math.random(),{cache:'no-store'})</script>").encode()
+        elif self.path.startswith("/asset"):
+            kind, extra = "text/javascript", {"Cache-Control": "max-age=3600"}
+            body = ("window.__a=(window.__a||0)+1;/*" + "x" * 20000 + "*/").encode()
+        elif self.path.startswith("/done"):
+            pass
+        elif self.path.startswith("/p?n="):
             n = self.path.split("=")[1]
             body = (PAGE % {"n": n, "body": "<p>本文の行です。</p>" * 300}).encode()
         elif self.path.startswith("/dl"):
@@ -190,6 +200,23 @@ def window_checks(exe):
     checks.append(("window: edges can be grabbed for resize", got == [10, 11, 15, 12, 17]))
     size(1024, 720)
     screenshot("window")
+    # 最大化ボタン: Windows に最大化ボタンとして伝わり(スナップ レイアウトの条件)、押すと最大化する
+    user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+    cr = wintypes.RECT()
+    user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetClientRect(h, ctypes.byref(cr))
+    scale = user32.GetDpiForWindow(h) / 96.0
+    pt = wintypes.POINT(cr.right - int(72 * scale), int(16 * scale))
+    user32.ClientToScreen(h, ctypes.byref(pt))
+    code = hit(pt.x, pt.y)
+    print("INFO maximize button hit test: %s" % code)
+    checks.append(("window: maximize button reports HTMAXBUTTON", code == 9))
+    user32.SendMessageW(h, 0x00A1, 9, 0)
+    user32.SendMessageW(h, 0x00A2, 9, 0)
+    time.sleep(1)
+    checks.append(("window: maximize button click maximizes", bool(user32.IsZoomed(h))))
+    user32.ShowWindow(h, 9)
+    time.sleep(1)
     user32.ShowWindow(h, 3)
     time.sleep(2)
     screenshot("maximized")
@@ -201,6 +228,48 @@ def window_checks(exe):
     screenshot("newtab")
     stop(proc)
     return checks
+
+
+def wait_done(since, timeout=60):
+    end = time.time() + timeout
+    while time.time() < end:
+        for t, p in list(hits):
+            if p.startswith("/done?") and t >= since:
+                return round(t - since, 2)
+        time.sleep(0.02)
+    return None
+
+
+def load_info(label, exe, **extra):
+    """参考値: スクリプトの多いローカルページの表示にかかる時間(初回と2回目)。合否にしない。"""
+    first, second, mem = [], [], []
+    for _ in range(3):
+        reset_profile()
+        path = os.path.join(DATA, "settings.json")
+        with open(path, encoding="utf-8") as f:
+            s = json.load(f)
+        s.update(extra)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(s, f)
+        proc, t0 = start(exe)
+        try:
+            wait_hit("/p?n=1", t0)
+            time.sleep(4)
+            t = time.time()
+            evaluate("/p?n=1", "location.href='/heavy';1")
+            first.append(wait_done(t))
+            time.sleep(3)
+            t = time.time()
+            evaluate("/heavy", "location.href='/heavy?again';1")
+            second.append(wait_done(t))
+            time.sleep(3)
+            mem.append(memory(proc.pid)[1])
+        except Exception as ex:
+            print("INFO load %s not measured: %r" % (label, ex))
+        finally:
+            stop(proc)
+    med = lambda v: statistics.median([x for x in v if x is not None]) if any(x is not None for x in v) else None
+    print("INFO load %s first=%ss second=%ss private=%sMB" % (label, med(first), med(second), med(mem)))
 
 
 def youtube_info(label, exe):
@@ -630,6 +699,9 @@ def main():
     except Exception as ex:
         print("FAIL window checks: %r" % ex)
         failed = True
+    for label, exe in builds:
+        load_info(label, os.path.abspath(exe))
+    load_info(builds[-1][0] + " (JsSizeFirst=off)", os.path.abspath(builds[-1][1]), JsSizeFirst=False)
     for label, exe in builds:
         youtube_info(label, os.path.abspath(exe))
     keys = []

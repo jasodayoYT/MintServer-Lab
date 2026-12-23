@@ -19,7 +19,7 @@ namespace MintLite
         public const string DefaultSearch = "https://www.google.com/search?q={0}";
         public const string DefaultNewTab = "https://mint.local/newtab.html";
 
-        public int Ver = 7;
+        public int Ver = 8;
         public string Search = DefaultSearch;
         public string Home = DefaultNewTab;
         public string NewTabMode = "mint"; // "mint" | "custom" | "blank"
@@ -38,9 +38,10 @@ namespace MintLite
         public bool SuggestGoogle = true;
         public bool Sleep = true;
         public int SuspendSeconds = 30;
-        public int SleepMinutes = 15;
+        public int SleepMinutes = 5;
         public int RendererLimit = 2;
         public bool LightMode = true;        // 超軽量モード(予備プロセスなし・JSはサイズ優先)
+        public bool JsSizeFirst = true;      // 超軽量モード中、JSエンジンを省メモリ寄りにする
         public int MaxLiveTabs = 0;          // 読み込んだままにするタブの上限(0=制限なし)
         public int MemoryTargetMb = 800;     // 超えたら裏のタブを眠らせる(0=しない)
         public string VideoQuality = "auto"; // YouTube の画質の上限(既定は制限なし=4Kも選べる) "auto" | "1080" | "720" | "480"
@@ -65,7 +66,7 @@ namespace MintLite
         public bool SavePasswords = true;      // フォームのパスワードを保存するか確認する
         public bool AutoFillPasswords = true;  // 入力欄をクリックしたときに自動入力する
         public string NeverSaveSites = "";
-        public int CacheMb = 64;               // ディスクキャッシュの上限
+        public int CacheMb = 256;              // ディスクキャッシュの上限(大きいほど2回目の表示が速い)
         public bool MusicMode = true;          // 裏で音が出ているときは最軽量にする
         public string MemoryKeeper = "standard"; // "off" | "standard" | "strong"
         public string ActiveAccountEmail = "";
@@ -89,7 +90,7 @@ namespace MintLite
             if (SleepMinutes < 1) { SleepMinutes = 15; changed = true; }
             if (RendererLimit < 1 || RendererLimit > 8) { RendererLimit = 2; changed = true; }
             if (string.IsNullOrEmpty(ThemeMode)) { ThemeMode = (Theme == "dark" || Theme == "nord") ? "dark" : "system"; changed = true; }
-            if (CacheMb < 16 || CacheMb > 1024) { CacheMb = 64; changed = true; }
+            if (CacheMb < 16 || CacheMb > 1024) { CacheMb = 256; changed = true; }
             if (MemoryKeeper != "off" && MemoryKeeper != "standard" && MemoryKeeper != "strong") { MemoryKeeper = "standard"; changed = true; }
             if (Tabs == null) { Tabs = new List<SessionTab>(); changed = true; }
             return changed;
