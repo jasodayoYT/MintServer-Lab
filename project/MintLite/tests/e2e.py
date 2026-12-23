@@ -516,6 +516,7 @@ def features(exe):
     checks.append(("JS execution is not forced into memory-first mode", "--optimize-for-size" not in line))
     checks.append(("audio MSE buffer uses Chromium default", "--mse-audio-buffer-size-limit-mb" not in line))
     checks.append(("video MSE buffer remains capped", "--mse-video-buffer-size-limit-mb=96" in line))
+    checks.append(("autoplay needs one interaction per page", "--autoplay-policy=document-user-activation-required" in line))
     attr = lambda a: evaluate("/p?n=1", "document.documentElement.getAttribute('data-%s')" % a)
     checks.append(("plugin: enabled one runs", attr("on") == "1"))
     checks.append(("plugin: disabled one does not run", attr("off") is None))
@@ -704,7 +705,7 @@ def main():
         failed = True
     for label, exe in builds:
         load_info(label, os.path.abspath(exe))
-    load_info(builds[-1][0] + " (JsSizeFirst=off)", os.path.abspath(builds[-1][1]), JsSizeFirst=False)
+    load_info(builds[-1][0] + " (JsSizeFirst=on)", os.path.abspath(builds[-1][1]), JsSizeFirst=True, Ver=9)
     for label, exe in builds:
         youtube_info(label, os.path.abspath(exe))
     keys = []

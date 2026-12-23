@@ -366,7 +366,12 @@ namespace MintLite
             memAt = DateTime.MinValue;
         }
 
-        void SetPriority(ProcessPriorityClass pc) { ForEachMintProcess(p => p.PriorityClass = pc); }
+        /// <summary>MintLite 本体だけの優先度を変える。WebView2 側を下げると音声の処理まで遅れて音が途切れる。</summary>
+        void SetPriority(ProcessPriorityClass pc)
+        {
+            try { using (var p = Process.GetCurrentProcess()) p.PriorityClass = pc; }
+            catch (System.ComponentModel.Win32Exception ex) { Log.Error("priority", ex); }
+        }
 
         // ---------------------------------------------------------- 内部ページへの通知(ポーリングしない)
 

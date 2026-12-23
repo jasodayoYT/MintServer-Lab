@@ -352,7 +352,7 @@ namespace MintLite
                 " --disable-domain-reliability" +
                 " --no-pings" +
                 " --disable-speech-api" +
-                " --autoplay-policy=user-gesture-required" +
+                " --autoplay-policy=document-user-activation-required" +
                 " --enable-features=UseEcoQoSForBackgroundProcess" +
                 " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate,msWebOOUI,msPdfOOUI" + (s.LightMode ? ",SpareRendererForSitePerProcess" : "");
 
@@ -554,6 +554,7 @@ namespace MintLite
                 w.NavigationCompleted += async (s, e) =>
                 {
                     t.Busy = false;
+                    t.HostName = Blocker.ExtractHost(w.Source); // ダウンロードなどで移動しなかった場合に戻す
                     if (t == cur) UpdateProgress();
                     if (t == cur) { reload.Text = "↻"; reload.Glyph = "\uE72C"; UpdateNav(); UpdateShield(); }
                     RecordHistory(t.Title, t.Url);
