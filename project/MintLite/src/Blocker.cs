@@ -145,14 +145,35 @@ rakuten-marketing.com linkshare.com accesstrade.net a8.net valuecommerce.com afb
             if (string.IsNullOrEmpty(url)) return "";
             int schemeEnd = url.IndexOf("://", StringComparison.Ordinal);
             if (schemeEnd < 0) return "";
+
             int start = schemeEnd + 3;
-            int end = url.Length;
+            int authorityEnd = url.Length;
             for (int i = start; i < url.Length; i++)
             {
                 char c = url[i];
-                if (c == '/' || c == ':' || c == '?' || c == '#') { end = i; break; }
+                if (c == '/' || c == '?' || c == '#') { authorityEnd = i; break; }
             }
-            return end > start ? url.Substring(start, end - start).ToLowerInvariant() : "";
+            if (authorityEnd <= start) return "";
+
+            // user:password@host の認証情報はホスト名に含めない。
+            int at = url.LastIndexOf('@', authorityEnd - 1, authorityEnd - start);
+            if (at >= start) start = at + 1;
+            if (start >= authorityEnd) return "";
+
+            // IPv6 リテラルは角括弧内にコロンを含むため、閉じ括弧までをホストとして扱う。
+            if (url[start] == '[')
+            {
+                int close = url.IndexOf(']', start);
+                if (close < 0 || close >= authorityEnd || close == start + 1) return "";
+                return url.Substring(start, close - start + 1).ToLowerInvariant();
+            }
+
+            int hostEnd = authorityEnd;
+            for (int i = start; i < authorityEnd; i++)
+            {
+                if (url[i] == ':') { hostEnd = i; break; } // ポート番号を除外
+            }
+            return hostEnd > start ? url.Substring(start, hostEnd - start).ToLowerInvariant() : "";
         }
 
         static bool MatchDomainSet(HashSet<string> set, string host)
