@@ -45,7 +45,7 @@ namespace MintLite
         DateTime lastNoticeAt;
         int messageSeq;
 
-        static bool Has(LoadedPlugin p, string perm) { return (p.Manifest.permissions ?? new string[0]).Contains(perm) && PluginData.Granted(p.Manifest.id).Contains(perm); }
+        static bool Has(LoadedPlugin p, string perm) { return ((p.Manifest.permissions ?? new string[0]).Contains(perm) || (p.Manifest.optionalPermissions ?? new string[0]).Contains(perm)) && PluginData.Granted(p.Manifest.id).Contains(perm); }
 
         static void Need(LoadedPlugin p, string perm)
         {
@@ -146,7 +146,7 @@ namespace MintLite
                 object d = data;
                 if (tab != null)
                 {
-                    if (c.Host.Tab == null && !Has(c.Plugin, "tabs")) continue;
+                    if (c.Host.Tab == null && !Has(c.Plugin, name.StartsWith("media.", StringComparison.Ordinal) ? "media" : "tabs")) continue;
                     d = new { tab = TabInfo(tab, c.Plugin), detail = data };
                 }
                 Send(c, name, d);
@@ -225,6 +225,8 @@ namespace MintLite
             {
                 case "subscribe":
                     string name = Convert.ToString(Arg(a, 0));
+                    string need = EventPermission(name);
+                    if (need != null) Need(p, need);
                     c.Events.Add(name);
                     if (name == "runtime.onStartup" && c.Host == bgWorlds) Send(c, name, null);
                     return null;
@@ -289,7 +291,7 @@ namespace MintLite
                 case "debug.clearLogs": foreach (var l in PluginData.Logs.Where(l => l.plugin == id).ToList()) PluginData.Logs.Remove(l); return true;
                 case "plugin.getManifest": return mf;
                 case "plugin.getVersion": return mf.version;
-                default: throw new PluginError("NOT_IMPLEMENTED", "この API は未実装です: " + api);
+                default: return await ApiExtraAsync(c, api, a);
             }
         }
 
@@ -389,6 +391,7 @@ namespace MintLite
             foreach (var key in alarms.Keys.ToList())
                 if (!Plugins.List.Any(p => Active(p) && key.StartsWith(p.Manifest.id + "\n", StringComparison.Ordinal))) { alarms.Remove(key); alarmEvery.Remove(key); }
             ScheduleAlarms();
+            CleanPluginRegistrations();
             StopBackground();
             Fire(EnsureBackgroundAsync());
         }

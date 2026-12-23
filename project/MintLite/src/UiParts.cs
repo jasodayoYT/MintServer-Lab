@@ -57,6 +57,12 @@ namespace MintLite
         static readonly Color DisabledLight = Color.FromArgb(189, 193, 198);
         static readonly Color DisabledDark = Color.FromArgb(110, 114, 120);
         bool hover, down;
+        float glow;
+        void Fade()
+        {
+            float from = glow, to = hover ? 1f : 0f;
+            Anim.Run(this, 120, k => { glow = from + (to - from) * k; Invalidate(); });
+        }
         public string Glyph;                       // アイコンフォントの文字(例: "\uE72B")
         public Action<Graphics, Rectangle, Color> Painter;
         public string Badge = "";                  // Painter の右に出す短い文字(例: 広告ブロック数)
@@ -73,7 +79,7 @@ namespace MintLite
 
         /// <summary>true なら当たり判定を親のウィンドウに任せる(最大化ボタン用)</summary>
         public bool NonClient;
-        public void SetHover(bool on) { if (hover != on) { hover = on; Invalidate(); } }
+        public void SetHover(bool on) { if (hover != on) { hover = on; Fade(); } }
         protected override void WndProc(ref Message m)
         {
             if (NonClient && m.Msg == 0x84) { m.Result = (IntPtr)(-1); return; }
@@ -93,10 +99,11 @@ namespace MintLite
             var th = ThemePalette.Current;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent != null ? Parent.BackColor : th.ToolbarBg);
-            if ((hover || down) && Enabled)
+            if ((hover || down || glow > 0.01f) && Enabled)
             {
                 var r = new Rectangle(1, 1, Width - 3, Height - 3);
-                using (var p = Gfx.Round(r, r.Height / 2)) using (var b = new SolidBrush(down ? th.DownBg : th.HoverBg)) g.FillPath(b, p);
+                var fill = down ? th.DownBg : th.HoverBg;
+                using (var p = Gfx.Round(r, r.Height / 2)) using (var b = new SolidBrush(Color.FromArgb(down ? 255 : (int)(255 * Math.Max(0f, Math.Min(1f, glow))), fill))) g.FillPath(b, p);
             }
             Color c = Enabled ? ForeColor : (th.IsDark ? DisabledDark : DisabledLight);
             if (Painter != null)
@@ -112,8 +119,8 @@ namespace MintLite
                 TextRenderer.DrawText(g, Text, Font, ClientRectangle, c, Gfx.Center);
         }
 
-        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Fade(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Fade(); base.OnMouseLeave(e); }
         protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
         protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
         protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
@@ -143,6 +150,7 @@ namespace MintLite
         Color focusBg = Color.White;
         Color focusBorder = Color.FromArgb(26, 115, 232);
         bool active;
+        float ring;
 
         public Pill()
         {
@@ -160,7 +168,13 @@ namespace MintLite
         public bool Active
         {
             get { return active; }
-            set { active = value; BackColor = value ? focusBg : idleBg; Invalidate(); }
+            set
+            {
+                if (active == value) return;
+                active = value; BackColor = value ? focusBg : idleBg;
+                float from = ring, to = value ? 1f : 0f;
+                Anim.Run(this, 160, k => { ring = from + (to - from) * k; Invalidate(); });
+            }
         }
 
         protected override void OnPaintBackground(PaintEventArgs e) { }
@@ -174,7 +188,8 @@ namespace MintLite
             using (var b = new SolidBrush(BackColor))
             {
                 g.FillPath(b, p);
-                if (active) using (var pen = new Pen(focusBorder, 2f)) g.DrawPath(pen, p);
+                if (ring > 0.01f) using (var pen = new Pen(Color.FromArgb((int)(255 * Math.Min(1f, ring)), focusBorder), 2f)) g.DrawPath(pen, p);
+                else using (var pen = new Pen(Color.FromArgb(40, ThemePalette.Current.TextSub), 1f)) g.DrawPath(pen, p);
             }
         }
     }
@@ -186,6 +201,7 @@ namespace MintLite
         public event Action<string> Navigate, OpenInNewTab;
         readonly List<Rectangle> rects = new List<Rectangle>();
         int hover = -1;
+        float glow = 1f;
 
         public BookmarkBar()
         {
@@ -210,7 +226,7 @@ namespace MintLite
                 if (x + w > Width - 12) break;
                 var r = new Rectangle(x, 4, w, Height - 9);
                 rects.Add(r);
-                if (i == hover) using (var p = Gfx.Round(r, r.Height / 2)) using (var b = new SolidBrush(th.HoverBg)) g.FillPath(b, p);
+                if (i == hover) using (var p = Gfx.Round(r, r.Height / 2)) using (var b = new SolidBrush(Color.FromArgb((int)(255 * Math.Max(0f, Math.Min(1f, glow))), th.HoverBg))) g.FillPath(b, p);
                 TextRenderer.DrawText(g, label, Font, r, th.TextNormal, Gfx.Center);
                 x += w + 4;
             }
@@ -221,7 +237,7 @@ namespace MintLite
         {
             int h = -1;
             for (int i = 0; i < rects.Count; i++) if (rects[i].Contains(e.Location)) { h = i; break; }
-            if (h != hover) { hover = h; Cursor = h >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+            if (h != hover) { hover = h; Cursor = h >= 0 ? Cursors.Hand : Cursors.Default; Anim.Run(this.Tag ?? (this.Tag = new object()), 120, k => { glow = k; Invalidate(); }); }
             base.OnMouseMove(e);
         }
         protected override void OnMouseLeave(EventArgs e) { hover = -1; Cursor = Cursors.Default; Invalidate(); base.OnMouseLeave(e); }
@@ -290,14 +306,28 @@ namespace MintLite
             var m = new ContextMenuStrip { Font = AppFonts.UI(9.5f), BackColor = th.MenuBg, ForeColor = th.TextActive, ShowImageMargin = false, ShowCheckMargin = true, Padding = new Padding(0, 6, 0, 6) };
             m.Renderer = new MintMenuRenderer(th);
             m.Opening += (s, e) => { foreach (ToolStripItem i in m.Items) Style(i, th); };
+            Animate(m);
             return m;
         }
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+        static void Animate(ToolStripDropDown d)
+        {
+            d.Opening += (s, e) => { if (Anim.Enabled) d.Opacity = 0; };
+            d.Opened += (s, e) =>
+            {
+                try { int round = 2; DwmSetWindowAttribute(d.Handle, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref round, 4); } catch { }
+                Anim.Run(d, 120, k => d.Opacity = k);
+            };
+        }
+
         public static void Style(ToolStripItem i, ThemePalette th)
         {
             i.Font = AppFonts.UI(9.5f); i.ForeColor = th.TextActive; i.Padding = new Padding(8, 5, 8, 5);
             var mi = i as ToolStripMenuItem;
             if (mi != null) foreach (ToolStripItem c in mi.DropDownItems) Style(c, th);
-            if (mi != null && mi.DropDown != null) { mi.DropDown.BackColor = th.MenuBg; mi.DropDown.Renderer = new MintMenuRenderer(th); mi.DropDown.Font = AppFonts.UI(9.5f); }
+            if (mi != null && mi.DropDown != null) { mi.DropDown.BackColor = th.MenuBg; mi.DropDown.Renderer = new MintMenuRenderer(th); mi.DropDown.Font = AppFonts.UI(9.5f); if (mi.DropDown.Tag == null) { mi.DropDown.Tag = "anim"; Animate(mi.DropDown); } }
         }
     }
 }

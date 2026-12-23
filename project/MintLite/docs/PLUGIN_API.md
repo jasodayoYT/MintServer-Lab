@@ -1,4 +1,4 @@
-# MintLite プラグイン API v1 (MintLite 2.4.0)
+# MintLite プラグイン API v1 (MintLite 2.8.0)
 
 ## 2種類のプラグイン
 | 種類 | 見分け方 | 実行場所 |
@@ -77,8 +77,26 @@ background は必要な時だけ起き、30秒何もないと停止します。�
 ## 開発者モード
 設定 → プラグイン →「プラグイン開発者モード」→ `Ctrl+Shift+D`。ログ、権限、検査(manifest・ファイル・JS構文)、イベントモニター、データのバックアップ/復元が使えます。
 
+## 2.8.0 で追加した API
+`manifest.json` の `permissions` に書いた権限が必要です(表の「権限」)。後から許可を求めたい権限は `optionalPermissions` に書き、`mint.permissions.request(name)` を呼びます。
+
+| API | 権限 | 内容 |
+|---|---|---|
+| `ui.showToast({message, duration})` / `ui.confirm({title, message})` | 不要 | 画面下のお知らせ / OK・キャンセルの確認(5秒に1回まで) |
+| `contextMenus.create({id, title, contexts})` / `remove(id)` / `removeAll()` / `onClicked(fn)` | 不要 | 右クリックメニュー(10個まで)。`contexts` は `page` `selection` `link` `image`。`matches` に合うページにだけ出ます |
+| `commands.register({name, shortcut, title})` / `unregister(name)` / `getAll()` / `onCommand(fn)` | 不要 | `Alt+Shift+英数字` か `Ctrl+Shift+英数字`(本体が使うキーは不可) |
+| `media.list()` / `getState(tabId?)` / `setMuted(tabId, bool)` / `play(tabId?)` / `pause` / `toggle` / `onChanged(fn)` | `media` | 音や動画 |
+| `bookmarks.getAll()` / `search(q)` / `create({url, title})` / `remove(url)` / `onChanged(fn)` | `bookmarks` | ブックマーク |
+| `history.search({query, maxResults})` / `deleteUrl(url)` / `onVisited(fn)` | `history` | 履歴 |
+| `downloads.search({query})` / `pause(id)` / `resume(id)` / `cancel(id)` / `onCreated(fn)` / `onChanged(fn)` | `downloads` | ダウンロード(保存先のパスは渡しません。開始はできません) |
+| `network.setBlockRules([...])` / `getBlockRules()` | `network` | URL に一致する通信を止める(`*` は任意の文字、100個まで)。ページ本体の移動は止めません |
+| `tabs.keepAlive(tabId, bool)` / `tabs.setPriority(tabId, 'low'|'normal'|'high')` | `tabs` | 自動停止・スリープの調整 |
+| `plugin.getState()` / `permissions.request(name)` | 不要 | 状態 / 追加の許可 |
+
+`contextMenus` と `commands` の登録はブラウザを閉じると消えるので、スクリプトの先頭で毎回登録してください。
+
 ## まだない API
-`ui` `media` `contextMenus` `commands` `network` `downloads` `bookmarks` `history` `tabs.keepAlive` `tabs.setPriority` `permissions.request` `plugin.getState`、開発者コンソールでのコード実行、独自HTMLの設定ページ。
+ダウンロードの開始、ツールバーのボタン、開発者コンソールでのコード実行、独自HTMLの設定ページ。
 
 ## 2.3.1 からの移行
 従来のプラグインは変更なしで動きます。API を使う場合は `apiVersion` と `permissions` を足してください。

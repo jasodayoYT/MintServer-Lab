@@ -1,4 +1,4 @@
-# MintLite 2.7.2
+# MintLite 2.8.0
 
 プラグインの作り方: [docs/PLUGIN_API.md](docs/PLUGIN_API.md)
 

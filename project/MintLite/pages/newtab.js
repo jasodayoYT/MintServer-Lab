@@ -205,6 +205,13 @@
     var s=$('stats');s.hidden=!ui.show.stats;
     s.textContent='メモリ '+(stats.memMb||0)+' MB · タブ '+(stats.tabs||0)+'(スリープ '+(stats.sleeping||0)+') · ブロック '+(stats.blocked||0)+' 件'+(stats.accountName?' · '+stats.accountName:'');
   }
+  var bg={name:'',dim:30};
+  function applyBg(){
+    var on=!!bg.name,d=(bg.dim||0)/100;
+    document.body.classList.toggle('has-bg',on);
+    document.body.style.backgroundImage=on?'linear-gradient(rgba(0,0,0,'+d+'),rgba(0,0,0,'+d+')),url("'+encodeURIComponent(bg.name)+'")':'';
+  }
+  mint.on('background',function(d){bg={name:d.name||'',dim:d.dim};applyBg()});
   $('custom').addEventListener('click',function(){
     var names={quick:'クイックアクセス',weather:'天気',todo:'ミニタスク',notes:'メモ',stats:'使用状況'};
     var box=el('div');
@@ -213,11 +220,19 @@
       cb.addEventListener('change',function(){ui.show[k]=cb.checked;save();render()});
       box.appendChild(el('label',{class:'opt'},[el('span',{class:'switch'},[cb,el('span')]),el('span',{text:names[k]})]));
     });
+    var dim=el('input',{type:'range',min:'0',max:'80',step:'5',title:'背景の暗さ'});dim.value=bg.dim;
+    dim.addEventListener('input',function(){bg.dim=Number(dim.value);applyBg()});
+    dim.addEventListener('change',function(){mint.send('setBackgroundDim',{value:Number(dim.value)})});
+    box.appendChild(el('h3',{text:'背景'}));
+    box.appendChild(el('div',{class:'bgrow'},[
+      el('button',{class:'btn small',text:'PCの画像を選ぶ',onclick:function(){mint.send('chooseBackground')}}),
+      el('button',{class:'btn small ghost',text:'背景なしに戻す',onclick:function(){mint.send('clearBackground')}})]));
+    box.appendChild(el('div',{class:'bgrow'},[el('span',{class:'muted small',text:'暗さ'}),dim]));
     modal('新しいタブをカスタマイズ',box,[el('button',{class:'btn primary',text:'閉じる',onclick:closeModal})]);
   });
   function render(){drawQuick();loadWeather();drawTodo();drawNotes();drawStats()}
   mint.on('uiData',function(d){ui=d.ui||{};norm();render()});
-  mint.on('newTabData',function(d){stats=d;bms=d.bookmarks||[];drawQuick();drawStats()});
+  mint.on('newTabData',function(d){stats=d;bms=d.bookmarks||[];bg={name:d.background||'',dim:d.dim};applyBg();drawQuick();drawStats()});
   norm();render();
   if(ui.weather&&ui.weather.mode==='gps'&&ui.show.weather)setTimeout(function(){useGps(function(){})},800);
   mint.send('getUi');mint.send('getNewTabData');

@@ -92,6 +92,7 @@ namespace MintLite
         bool IsSpotifyProtected(Tab t)
         {
             if (t == null) return false;
+            if (t.KeepAlive.Count > 0) return true; // プラグインが tabs.keepAlive を指定した
             string host = string.IsNullOrWhiteSpace(t.HostName) ? Blocker.ExtractHost(t.Url) : t.HostName;
             return IsSpotifyProtectedHost(host);
         }
@@ -177,9 +178,11 @@ namespace MintLite
             CancelTranslation(t);
             var c = t.Ctl;
             ForgetWorlds(t.Web);
-            t.Ctl = null; t.Web = null; t.Suspended = false; t.HasInput = false; t.Filtered = false; t.CosmeticId = null; t.Busy = false;
+            t.Ctl = null; t.Web = null; t.Suspended = false; t.HasInput = false; t.Filtered = false; t.FilteredExtra = false; t.CosmeticId = null; t.Busy = false;
             if (c != null) { try { c.Close(); } catch (Exception ex) { Log.Error("close-webview", ex); } }
         }
+
+        double SleepAfterSeconds(Tab t) { return t.Priority < 0 ? Math.Min(60, S.SleepMinutes * 60) : S.SleepMinutes * 60; }
 
         async Task PowerTickAsync()
         {
@@ -196,7 +199,7 @@ namespace MintLite
                     if (t == cur || t.Closed || IsSpotifyProtected(t) || t.Ctl == null || t.Busy || t.Creating || t.Suspending) continue;
                     var idleSec = (now - t.Last).TotalSeconds;
                     if (idleSec < S.SuspendSeconds || MediaRecent(t)) continue;
-                    if (S.Sleep && !t.Pinned && idleSec >= S.SleepMinutes * 60)
+                    if (S.Sleep && !t.Pinned && t.Priority < 1 && idleSec >= SleepAfterSeconds(t))
                     {
                         if (t.Suspended && t.HasInput) continue; // 入力中の内容は消さない
                         var w = t.Web;
@@ -229,7 +232,7 @@ namespace MintLite
                 hasBackground = true;
                 double due = double.MaxValue;
                 if (!t.Suspended) due = S.SuspendSeconds - (now - t.Last).TotalSeconds;
-                else if (S.Sleep && !t.Pinned && !t.HasInput) due = S.SleepMinutes * 60 - (now - t.Last).TotalSeconds;
+                else if (S.Sleep && !t.Pinned && t.Priority < 1 && !t.HasInput) due = SleepAfterSeconds(t) - (now - t.Last).TotalSeconds;
                 if (due <= 0 && (MediaRecent(t) || t.Busy || now < t.RetrySuspendAt)) due = 60; // 今は止められないので後でもう一度
                 next = Math.Min(next, due);
             }
@@ -251,7 +254,7 @@ namespace MintLite
             bool changed = false;
             foreach (var t in live.Skip(Math.Max(0, S.MaxLiveTabs - 1)))
             {
-                if (IsSpotifyProtected(t) || t.Pinned || t.Busy || t.Creating || t.Suspending || (t.Suspended && t.HasInput) || MediaRecent(t)) continue;
+                if (IsSpotifyProtected(t) || t.Pinned || t.Priority > 0 || t.Busy || t.Creating || t.Suspending || (t.Suspended && t.HasInput) || MediaRecent(t)) continue;
                 DisposeWebView(t); changed = true;
             }
             if (changed) RefreshBar();
@@ -418,7 +421,7 @@ namespace MintLite
         {
             closing = true;
             try { if (clipText != null && Clipboard.ContainsText() && Clipboard.GetText() == clipText) Clipboard.Clear(); } catch { }
-            foreach (var tm in new[] { powerTimer, memTimer, notifyTimer, dlTimer, progressTimer, zoomTimer, sugTimer, clipTimer })
+            foreach (var tm in new[] { powerTimer, memTimer, notifyTimer, dlTimer, progressTimer, toastTimer, cardTimer, sugTimer, clipTimer })
                 if (tm != null) { tm.Stop(); tm.Dispose(); }
             Activated -= OnActivationChanged; Deactivate -= OnActivationChanged; Resize -= OnWindowResize;
             ClosePluginHost();

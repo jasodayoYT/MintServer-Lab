@@ -575,8 +575,17 @@ API_CONTENT = r"""
     await t('setting',async function(){await mint.settings.set('n',99);return await mint.settings.get('n')});
     await t('current',async function(){var c=await mint.tabs.getCurrent();return typeof c.id+':'+(c.url?'url':'nourl')});
     await t('noperm',function(){return mint.tabs.query({})});
-    await t('unimpl',function(){return mint.bookmarks.getAll()});
+    await t('unimpl',function(){return mint.bookmarks.nothing()});
     await t('msg',function(){return mint.runtime.sendMessage({x:2})});
+    await t('state',async function(){return (await mint.plugin.getState()).id});
+    await t('bookmarks',async function(){await mint.bookmarks.create({url:'https://example.com/plugin-test',title:'t'});return (await mint.bookmarks.search('plugin-test')).length});
+    await t('history',async function(){return Array.isArray(await mint.history.search({}))});
+    await t('command',async function(){await mint.commands.register({name:'k',shortcut:'Alt+Shift+K'});return (await mint.commands.getAll()).length});
+    await t('menu',function(){return mint.contextMenus.create({id:'m',title:'test',contexts:['page']})});
+    await t('toast',function(){return mint.ui.showToast({message:'hello'})});
+    await t('net',async function(){await mint.network.setBlockRules(['/blocked-by-plugin']);return (await fetch('/blocked-by-plugin')).status});
+  }else{
+    await t('nobm',function(){return mint.bookmarks.getAll()});
   }
   document.documentElement.setAttribute('data-'+id,JSON.stringify(out));
 })();
@@ -588,7 +597,7 @@ API_BACKGROUND = "mint.runtime.onMessage(async function(m){await mint.alarms.cre
 def api_plugins():
     reset_profile(block=False)
     grants = {}
-    for pid, perms in (("apia", ["storage", "alarms"]), ("apib", ["storage"]), ("apinogrant", ["storage"])):
+    for pid, perms in (("apia", ["storage", "alarms", "bookmarks", "history", "network"]), ("apib", ["storage"]), ("apinogrant", ["storage"])):
         d = os.path.join(DATA, "plugins", pid)
         os.makedirs(d)
         m = {"id": pid, "name": pid, "apiVersion": 1, "enabled": True, "matches": ["*://*/*"], "js": ["c.js"],
@@ -627,6 +636,11 @@ def api_checks(exe):
     checks.append(("api: tabs.query denied without permission", a.get("noperm") == "ERR:PERMISSION_DENIED"))
     checks.append(("api: unimplemented is reported", a.get("unimpl") == "ERR:NOT_IMPLEMENTED"))
     checks.append(("api: background answers message", a.get("msg") == 42))
+    checks.append(("api: plugin.getState", a.get("state") == "apia"))
+    checks.append(("api: bookmarks create and search", a.get("bookmarks") == 1))
+    checks.append(("api: bookmarks denied without permission", b.get("nobm") == "ERR:PERMISSION_DENIED"))
+    checks.append(("api: history, command, menu, toast", a.get("history") is True and a.get("command") == 1 and a.get("menu") is True and a.get("toast") is True))
+    checks.append(("api: network rule blocks a request", a.get("net") == 403))
     checks.append(("api: not approved plugin does not run", attr("apinogrant") is None))
     seen = evaluate("/p?n=1", "typeof window.mint+','+typeof window.__mintCall+','+typeof window.__mintReply")
     checks.append(("api: web page cannot see the API", seen == "undefined,undefined,undefined"))

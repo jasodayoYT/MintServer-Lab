@@ -17,7 +17,7 @@
 
   var PAGES=[
     ['general','一般',function(){return[
-      sec('起動',[set('前回のタブを復元する','起動時に閉じたときのタブを開きます',sw('Restore')),set('縦型タブ','タブを左側に縦に並べます',sw('VerticalTabs')),set('ブックマークバーを表示','Ctrl+Shift+B でも切り替えられます',sw('ShowBookmarksBar'))]),
+      sec('起動',[set('前回のタブを復元する','起動時に閉じたときのタブを開きます',sw('Restore')),set('縦型タブ','タブを左側に縦に並べます',sw('VerticalTabs')),set('ブックマークバーを表示','Ctrl+Shift+B でも切り替えられます',sw('ShowBookmarksBar')),set('ホームボタンを表示','Alt+Home でも開けます',sw('ShowHomeButton'))]),
       sec('終了時',[set('終了時に履歴とキャッシュを消す',null,sw('ClearOnExit')),set('消さないサイト(許可リスト)','カンマ区切り。現在は履歴・キャッシュの消去にのみ使われます',txt('ClearWhitelist','example.com, example.org','wide'))]),
       sec('データ',[set('閲覧データを今すぐ消去','履歴・Cookie・キャッシュを消します',btn('消去する…','clearData',null,'danger'))])]}],
     ['appearance','外観',function(){
@@ -26,6 +26,10 @@
         box.appendChild(el('div',{class:'tcard'+(S.ThemeMode===t[0]?' on':''),onclick:function(){save('ThemeMode',t[0]);render()}},[el('div',{class:'pv '+t[2]}),el('div',{text:t[1]})]));
       });
       return[sec('テーマ',[el('div',{class:'set col','data-s':'テーマ ダークモード ライト'},[box])]),
+        sec('動き',[set('アニメーション','Windows の視覚効果がオフのときや、リモートデスクトップでは動きません',sw('Animations'))]),
+        sec('新しいタブの背景',[
+          set('PCの画像を背景にする',S.NewTabBackground?'画像を使っています':'背景なし',[btn('画像を選ぶ','chooseBackground'),btn('背景なしに戻す','clearBackground')]),
+          set('背景の暗さ','文字が読みにくいときは大きくします',num('BackgroundDim',0,80,'%'))]),
         sec('フォント',[set('丸ゴシック(Zen Maru Gothic)','ブラウザ画面と内部ページで使用しています(SIL OFL)',null)])]}],
     ['newtab','新しいタブ',function(){
       var mode=sel('NewTabMode',[['mint','MintLite 新しいタブ(天気・タスク・メモ)'],['custom','指定したURL'],['blank','空白ページ']],function(){render()});
@@ -83,7 +87,7 @@
         set('ハードウェアアクセラレーション','オフにするとGPU不具合を避けられます(再起動で反映)',sw('HardwareAccel')),
         set('リンクにマウスを乗せて先読み','速くなりますが通信とメモリが増えます',sw('HoverPrefetch'))])]}],
     ['controls','操作',function(){
-      var rows=[['新しいタブ / 閉じる','Ctrl+T / Ctrl+W'],['閉じたタブを開く','Ctrl+Shift+T'],['アドレスバー','Ctrl+L / F6'],['タブを検索','Ctrl+Shift+A'],['履歴 / ダウンロード','Ctrl+H / Ctrl+J'],['ソースを表示','Ctrl+U'],['ブックマーク マネージャー','Ctrl+Shift+O'],['タブを左右に移動','Ctrl+Shift+PageUp / PageDown'],['タスクマネージャー','Shift+Esc'],['全画面表示','F11'],['ズーム','Ctrl + / Ctrl - / Ctrl 0'],['設定','Ctrl+,'],['開発者ツール','F12']];
+      var rows=[['新しいタブ / 閉じる','Ctrl+T / Ctrl+W'],['閉じたタブを開く','Ctrl+Shift+T'],['アドレスバー','Ctrl+L / F6'],['タブを検索','Ctrl+Shift+A'],['ページを保存 / ファイルを開く','Ctrl+S / Ctrl+O'],['ホーム','Alt+Home'],['検索する(アドレスバー)','Ctrl+E / Ctrl+K'],['履歴 / ダウンロード','Ctrl+H / Ctrl+J'],['ソースを表示','Ctrl+U'],['ブックマーク マネージャー','Ctrl+Shift+O'],['タブを左右に移動','Ctrl+Shift+PageUp / PageDown'],['タスクマネージャー','Shift+Esc'],['全画面表示','F11'],['ズーム','Ctrl + / Ctrl - / Ctrl 0'],['設定','Ctrl+,'],['開発者ツール','F12']];
       var t=el('table',{class:'k'});rows.forEach(function(r){t.appendChild(el('tr',{'data-s':(r[0]+r[1]).toLowerCase()},[el('td',{text:r[0]}),el('td',{},[el('span',{class:'kbd',text:r[1]})])]))});
       return[sec('マウス',[set('マウスジェスチャー','右ボタンを押しながら ← 戻る / → 進む / ↑ 先頭 / ↓ 末尾 / ↓→ 閉じる / ↑↓ 更新',sw('MouseGestures'))]),sec('キーボードショートカット',[t])]}],
     ['translate','翻訳',function(){return[

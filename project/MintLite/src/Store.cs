@@ -6,7 +6,7 @@ using System.Web.Script.Serialization;
 
 namespace MintLite
 {
-    public class SessionTab { public string Url; public string Title; public bool Pinned; }
+    public class SessionTab { public string Url; public string Title; public bool Pinned; public string Group; public int GroupColor; }
     public class Bookmark { public string Title; public string Url; }
     public class HistoryItem { public string Title; public string Url; public string Time; }
     public class SitePermission { public string Origin; public string Kind; public bool Allow; }
@@ -27,6 +27,10 @@ namespace MintLite
         public string Theme = "chrome";    // 旧: "chrome" | "mint" | "dark" | "nord"
         public string ThemeMode = "system"; // "light" | "dark" | "system"
         public bool VerticalTabs = false;
+        public bool ShowHomeButton = true;
+        public bool Animations = true;
+        public string NewTabBackground = ""; // PagesDir に置いた画像のファイル名
+        public int BackgroundDim = 30;       // 背景を暗くする割合(%)
         public bool ShowBookmarksBar = false;
         public bool Block = true;
         public bool CosmeticBlock = true;

@@ -122,24 +122,10 @@ namespace MintLite
             catch { }
         }
 
-        Label zoomTip;
-        Timer zoomTimer;
         void ShowZoom()
         {
             if (cur == null || cur.Ctl == null) return;
-            if (zoomTip == null)
-            {
-                zoomTip = new Label { AutoSize = false, Size = new Size(120, 34), TextAlign = ContentAlignment.MiddleCenter, Visible = false };
-                Controls.Add(zoomTip);
-                zoomTimer = new Timer { Interval = 1600 };
-                zoomTimer.Tick += (s, e) => { zoomTimer.Stop(); zoomTip.Visible = false; };
-            }
-            zoomTip.Font = AppFonts.UI(10f);
-            zoomTip.BackColor = theme.MenuBg; zoomTip.ForeColor = theme.TextActive;
-            zoomTip.Text = "ズーム " + (int)Math.Round(cur.Ctl.ZoomFactor * 100) + "%";
-            zoomTip.Location = new Point(Math.Max(0, ClientSize.Width - zoomTip.Width - 70), toolbar.Bottom + (bar.Vertical ? 0 : 0) + 6);
-            zoomTip.Visible = true; zoomTip.BringToFront();
-            zoomTimer.Stop(); zoomTimer.Start();
+            ShowToast("ズーム " + (int)Math.Round(cur.Ctl.ZoomFactor * 100) + "%", 1600);
         }
 
         // ======================================================= 裏で再生しているメディアを止めない
@@ -229,7 +215,8 @@ namespace MintLite
             string raw = (addr.Text ?? "").Trim();
             string q = raw.ToLowerInvariant();
             if (q.Length == 0 || q.StartsWith("mint://")) { suggest.Visible = false; return; }
-            ShowSuggest(LocalHits(q, 5), null);
+            string calc;
+            ShowSuggest(LocalHits(q, 5), null, TryCalculate(raw, out calc) ? calc : null);
             if (S.SuggestGoogle && raw.Length >= 2 && !LooksLikeUrl(raw))
             {
                 if (sugTimer == null)
@@ -246,13 +233,14 @@ namespace MintLite
         {
             var g = await GoogleSuggestAsync(text);
             if (seq != sugSeq || !addr.Focused || g.Count == 0) return;
-            ShowSuggest(LocalHits(text.ToLowerInvariant(), 3), g.Take(6).ToList());
+            ShowSuggest(LocalHits(text.ToLowerInvariant(), 3), g.Take(6).ToList(), null);
         }
 
-        void ShowSuggest(List<KeyValuePair<string, string>> local, List<string> google)
+        void ShowSuggest(List<KeyValuePair<string, string>> local, List<string> google, string calc)
         {
             suggest.Items.Clear();
             suggestUrls.Clear();
+            if (calc != null) { suggest.Items.Add("= " + calc + "   (クリックでコピー)"); suggestUrls.Add("calc:" + calc); }
             foreach (var h in local)
             {
                 string t = h.Key ?? h.Value;
@@ -267,9 +255,14 @@ namespace MintLite
             if (suggest.Items.Count == 0) { suggest.Visible = false; return; }
             var pt = PointToClient(toolbar.PointToScreen(new Point(pill.Left, pill.Bottom + 2)));
             int ih = suggest.GetItemHeight(0);
-            suggest.SetBounds(pt.X, pt.Y, pill.Width, Math.Min(9, suggest.Items.Count) * ih + 6);
+            int height = Math.Min(9, suggest.Items.Count) * ih + 6;
+            bool opening = !suggest.Visible;
+            suggest.IntegralHeight = false;
             suggest.BackColor = theme.MenuBg; suggest.ForeColor = theme.TextActive;
+            suggest.SetBounds(pt.X, pt.Y, pill.Width, opening && Anim.Enabled ? ih : height);
             suggest.Visible = true; suggest.BringToFront();
+            if (opening) Anim.Run(suggest, 140, k => suggest.Height = ih + (int)((height - ih) * k));
+            else { Anim.Cancel(suggest); suggest.Height = height; }
         }
 
         // ======================================================= 設定の保存(許可リスト方式)
@@ -279,7 +272,8 @@ namespace MintLite
             "ThemeMode","VerticalTabs","ShowBookmarksBar","Search","NewTabMode","NewTabUrl","Home","Restore","HoverPrefetch","MouseGestures",
             "SuggestGoogle","Sleep","SuspendSeconds","SleepMinutes","RendererLimit","HardwareAccel","KeepMediaAlive","Block","CosmeticBlock",
             "StripTracking","TrackingLevel","SavePasswords","AutoFillPasswords","NeverSaveSites","CacheMb","MusicMode","MemoryKeeper","ClearOnExit","ClearWhitelist","AskDownload","DownloadDir","AutoTranslate","TranslateLang",
-            "CheckUpdates","LightMode","MemoryTargetMb","VideoQuality","MaxLiveTabs","DevMode"
+            "CheckUpdates","LightMode","MemoryTargetMb","VideoQuality","MaxLiveTabs","DevMode",
+            "ShowHomeButton","Animations","BackgroundDim"
         };
 
         void SaveSettingsFrom(Tab t, Dictionary<string, object> msg)
@@ -303,6 +297,10 @@ namespace MintLite
                 }
                 catch { }
             }
+            Anim.UserEnabled = S.Animations;
+            if (msg.ContainsKey("ShowHomeButton")) LayoutBar();
+            if (msg.ContainsKey("ShowBookmarksBar")) SetBookmarkBar(S.ShowBookmarksBar);
+            if (msg.ContainsKey("BackgroundDim")) { S.BackgroundDim = Math.Max(0, Math.Min(80, S.BackgroundDim)); BackgroundChanged(null); }
             if (msg.ContainsKey("clearToken") && Convert.ToBoolean(msg["clearToken"])) { S.GitHubToken = ""; UpdateChecker.Token = ""; }
             if (msg.ContainsKey("GitHubToken"))
             {
@@ -402,6 +400,13 @@ namespace MintLite
                 case "installUpdate":
                     Fire(CheckGitHubUpdateAsync(true, web, true));
                     return true;
+                case "chooseBackground": ChooseBackground(web); SendSettingsToWeb(web); return true;
+                case "clearBackground": ClearBackground(web); SendSettingsToWeb(web); return true;
+                case "setBackgroundDim":
+                    S.BackgroundDim = Math.Max(0, Math.Min(80, Convert.ToInt32(msg["value"])));
+                    if (!inPrivate) Store.Save("settings.json", S);
+                    BackgroundChanged(web);
+                    return true;
                 case "resetSearch":
                     S.Search = Settings.DefaultSearch; S.NewTabUrl = Settings.DefaultNewTab; S.NewTabMode = "mint";
                     if (!inPrivate) Store.Save("settings.json", S);
@@ -480,8 +485,9 @@ namespace MintLite
                     items.Insert(pos++, it);
                     items.Insert(pos++, env.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator));
                 }
+                AddPluginMenuItems(t, items, tg);
             }
-            catch { }
+            catch (Exception ex) { Log.Error("context-menu", ex); }
         }
 
         // ======================================================= GitHub リリースの確認・自己更新
@@ -574,6 +580,8 @@ namespace MintLite
             Item(m, t.Pinned ? "タブの固定を解除" : "タブを固定", "", (s, e) => TogglePin(t));
             if (t.Web != null) Item(m, t.Web.IsMuted ? "サイトのミュートを解除" : "サイトをミュート", "", (s, e) => { t.Web.IsMuted = !t.Web.IsMuted; RefreshBar(); });
             if (t != cur && t.Ctl != null) Item(m, "このタブのメモリを解放", "", (s, e) => { if (t != cur) { DisposeWebView(t); RefreshBar(); } });
+            AddGroupMenu(m, t);
+            if (IsBookmarkUrl(t.Url)) Item(m, "あとで読むに追加", "", (x, y) => AddReadLater(t));
             m.Items.Add(new ToolStripSeparator());
             Item(m, "タブを閉じる", "Ctrl+W", (s, e) => CloseTab(t));
             Item(m, "他のタブを閉じる", "", (s, e) => { foreach (var x in tabs.ToList()) if (x != t && !x.Pinned) CloseTab(x); });
@@ -625,9 +633,10 @@ namespace MintLite
             bm.DropDownItems.Add(new ToolStripSeparator());
             bm.DropDownItems.Add("ブックマーク マネージャー (Ctrl+Shift+O)", null, (s, e) => OpenOrFocusPage(BookmarksUrl, "ブックマーク"));
             var bmToggle = new ToolStripMenuItem("ブックマークバーを表示") { Checked = S.ShowBookmarksBar, ShortcutKeyDisplayString = "Ctrl+Shift+B" };
-            bmToggle.Click += (s, e) => { S.ShowBookmarksBar = !S.ShowBookmarksBar; bmBar.Visible = S.ShowBookmarksBar; toolbar.Invalidate(); };
+            bmToggle.Click += (s, e) => { S.ShowBookmarksBar = !S.ShowBookmarksBar; SetBookmarkBar(S.ShowBookmarksBar); };
             bm.DropDownItems.Add(bmToggle);
             m.Items.Add(bm);
+            m.Items.Add(ReadLaterMenu());
 
             if (closed.Count > 0)
             {
@@ -666,9 +675,12 @@ namespace MintLite
             Item(m, "リーダーモード", "", (s, e) => { if (cur != null && cur.Web != null) Fire(cur.Web.ExecuteScriptAsync(WebScripts.ReaderModeScript)); });
             Item(m, "ピクチャーインピクチャー", "", (s, e) => { if (cur != null && cur.Web != null) Fire(cur.Web.ExecuteScriptAsync(WebScripts.PipScript)); });
             var tools = new ToolStripMenuItem("その他のツール");
+            tools.DropDownItems.Add("ページを保存 (Ctrl+S)", null, (s, e) => Fire(SavePageAsync()));
+            tools.DropDownItems.Add("ファイルを開く (Ctrl+O)", null, (s, e) => OpenFile());
             tools.DropDownItems.Add("印刷", null, (s, e) => { if (cur != null && cur.Web != null) cur.Web.ShowPrintUI(); });
             tools.DropDownItems.Add("PDFとして保存", null, (s, e) => Fire(SaveAsPdfAsync()));
             tools.DropDownItems.Add("スクリーンショットを保存", null, (s, e) => Fire(ScreenshotAsync()));
+            tools.DropDownItems.Add("ページ全体のスクリーンショット", null, (s, e) => Fire(FullScreenshotAsync()));
             tools.DropDownItems.Add("ページのソースを表示 (Ctrl+U)", null, (s, e) => ViewSource());
             tools.DropDownItems.Add("デベロッパーツール (F12)", null, (s, e) => { if (cur != null && cur.Web != null) cur.Web.OpenDevToolsWindow(); });
             tools.DropDownItems.Add("閲覧データを消去", null, (s, e) => { if (cur != null && cur.Web != null) ClearBrowsingDataAsync(cur.Web); });

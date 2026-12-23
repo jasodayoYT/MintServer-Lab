@@ -91,10 +91,16 @@ namespace MintLite
 
         void BookmarksChanged(CoreWebView2 web)
         {
-            Store.Save("bookmarks.json", BM);
+            SaveBookmarks();
+            SendBookmarks(web);
+        }
+
+        void SaveBookmarks()
+        {
+            if (!inPrivate) Store.Save("bookmarks.json", BM);
             bmBar.Invalidate();
             UpdateAddr(false);
-            SendBookmarks(web);
+            Emit("bookmarks.onChanged", new { count = BM.Count });
         }
 
         void SendBookmarks(CoreWebView2 web) { Post(web, new { cmd = "bookmarksData", items = BM }); }

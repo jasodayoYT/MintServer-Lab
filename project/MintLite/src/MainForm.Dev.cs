@@ -64,8 +64,7 @@ namespace MintLite
                     if (p != null && on && p.IsApi)
                     {
                         var perms = p.Manifest.permissions ?? new string[0];
-                        var labels = new Dictionary<string, string> { { "storage", "データの保存" }, { "tabs", "タブの一覧・URL・操作" }, { "notifications", "通知の表示" }, { "alarms", "定期的な実行" } };
-                        string list = perms.Length == 0 ? "(追加の権限なし)" : string.Join("\n", perms.Select(x => "・" + (labels.ContainsKey(x) ? labels[x] : x + "(未対応)")));
+                        string list = perms.Length == 0 ? "(追加の権限なし)" : string.Join("\n", perms.Select(x => "・" + PermissionLabel(x)));
                         if (MessageBox.Show(this, p.Manifest.name + " を有効にしますか？\n\n一致するページの内容を読み書きできます。\n\n使う権限:\n" + list, "プラグインの許可", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
                         { SendSettingsToWeb(t.Web); return true; }
                         PluginData.Grant(p.Manifest.id, perms);

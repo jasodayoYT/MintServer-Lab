@@ -27,7 +27,7 @@ namespace MintLite
     /// <summary>プラグインごとのデータ・設定・権限・ログ。画面に依存しないので自己テストできる。</summary>
     static class PluginData
     {
-        public static readonly string[] KnownPermissions = { "storage", "tabs", "notifications", "alarms" };
+        public static readonly string[] KnownPermissions = { "storage", "tabs", "notifications", "alarms", "media", "bookmarks", "history", "downloads", "network" };
         const int DefaultQuotaKb = 1024, MaxQuotaKb = 5120, MaxLogs = 500;
 
         static readonly Dictionary<string, Dictionary<string, object>> cache = new Dictionary<string, Dictionary<string, object>>();
@@ -105,6 +105,19 @@ namespace MintLite
             return e.Cast<object>().Select(Convert.ToString).ToList();
         }
 
+        // ---------------- network のブロックルール
+        public static List<string> Rules(string id)
+        {
+            object v;
+            var e = Read(FileFor(id, "rules")).TryGetValue("block", out v) ? v as IEnumerable : null;
+            return e == null ? new List<string>() : e.Cast<object>().Select(Convert.ToString).ToList();
+        }
+
+        public static void SetRules(string id, IEnumerable<string> rules)
+        {
+            Write(FileFor(id, "rules"), new Dictionary<string, object> { { "block", rules.ToArray() } });
+        }
+
         // ---------------- settings
         public static object Coerce(PluginSetting s, object v)
         {
@@ -177,7 +190,7 @@ namespace MintLite
 
         public static void DeleteData(string id)
         {
-            foreach (var kind in new[] { "storage", "settings" })
+            foreach (var kind in new[] { "storage", "settings", "rules" })
             {
                 string f = FileFor(id, kind);
                 cache.Remove(f);

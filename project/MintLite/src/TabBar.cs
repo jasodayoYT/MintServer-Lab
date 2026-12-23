@@ -17,6 +17,9 @@ namespace MintLite
         public List<bool> Sleeping = new List<bool>();
         public List<bool> Pinned = new List<bool>();
         public List<int> Audio = new List<int>(); // 0:なし 1:音が出ている 2:ミュート
+        public List<Color> GroupColors = new List<Color>(); // グループに入っていないタブは Color.Empty
+        public event Action<int> HoverTab;
+        public Rectangle RectOf(int i) { return TabRect(i); }
         public int Active;
         public bool IsMaximized;
         public bool Vertical;
@@ -29,9 +32,9 @@ namespace MintLite
         int hover = -1, hoverCap = -1;
         int dragFrom = -1, dragX;
         bool dragging;
-        readonly Dictionary<int, float> widths = new Dictionary<int, float>(), glow = new Dictionary<int, float>();
+        readonly Dictionary<int, float> widths = new Dictionary<int, float>(), glow = new Dictionary<int, float>(), sel = new Dictionary<int, float>();
         readonly Timer anim = new Timer { Interval = 15 };
-        readonly bool animations = SystemInformation.UIEffectsEnabled && !SystemInformation.TerminalServerSession;
+        static bool animations { get { return Anim.Enabled; } }
 
         /// <summary>並べ替えた後の、ドラッグ中のタブの新しい位置</summary>
         public void Dragged(int index) { dragFrom = hover = index; }
@@ -57,6 +60,10 @@ namespace MintLite
                 glow.TryGetValue(id, out g);
                 if (animations && Math.Abs(to - g) > 0.05f) { g += (to - g) * 0.25f; moving = true; } else g = to;
                 glow[id] = g;
+                float v, on = i == Active ? 1f : 0f;
+                if (!sel.TryGetValue(id, out v)) v = on;
+                if (animations && Math.Abs(on - v) > 0.05f) { v += (on - v) * 0.35f; moving = true; } else v = on;
+                sel[id] = v;
             }
             Invalidate();
             if (moving) anim.Start(); else anim.Stop();
@@ -144,7 +151,10 @@ namespace MintLite
                     bool act = i == Active, pin = IsPinned(i);
                     if (act)
                     {
-                        using (var p = Vertical ? Gfx.Round(r, 8) : Gfx.TopRound(r, 12)) g.FillPath(actB, p);
+                        float s = 1f;
+                        if (i < Ids.Count && !sel.TryGetValue(Ids[i], out s)) s = 1f;
+                        using (var p = Vertical ? Gfx.Round(r, 10) : Gfx.TopRound(r, 12))
+                        using (var sb = new SolidBrush(Color.FromArgb((int)(255 * Math.Max(0.25f, Math.Min(1f, s))), Theme.ActiveTabBg))) g.FillPath(sb, p);
                     }
                     else
                     {
@@ -157,6 +167,13 @@ namespace MintLite
                         }
                         if (!Vertical && i + 1 != Active && i + 1 < Titles.Count && i != hover && i + 1 != hover)
                             g.DrawLine(sepPen, r.Right, r.Top + 9, r.Right, r.Bottom - 9);
+                    }
+
+                    var gc = i < GroupColors.Count ? GroupColors[i] : Color.Empty;
+                    if (!gc.IsEmpty)
+                    {
+                        var line = Vertical ? new Rectangle(r.X + 1, r.Y + 6, 4, r.Height - 12) : new Rectangle(r.X + 8, r.Bottom - 4, r.Width - 16, 3);
+                        using (var p = Gfx.Round(line, 2)) using (var gb = new SolidBrush(gc)) g.FillPath(gb, p);
                     }
 
                     bool sleep = i < Sleeping.Count && Sleeping[i];
@@ -286,6 +303,7 @@ namespace MintLite
                 hover = h; hoverClose = hc; hoverPlus = hp; hoverCap = hcap;
                 Step();
             }
+            if (HoverTab != null) HoverTab(e.Button == MouseButtons.None ? h : -1);
             if (dragFrom >= 0 && e.Button == MouseButtons.Left)
             {
                 if (!dragging && Math.Abs((Vertical ? e.Y : e.X) - dragX) > 8) dragging = true;
@@ -298,6 +316,7 @@ namespace MintLite
         {
             hover = -1; hoverClose = false; hoverPlus = false; hoverCap = -1;
             Step();
+            if (HoverTab != null) HoverTab(-1);
             base.OnMouseLeave(e);
         }
 
@@ -307,6 +326,7 @@ namespace MintLite
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
+            if (HoverTab != null) HoverTab(-1);
             int hcap = HitCap(e.Location);
             if (e.Button == MouseButtons.Left && hcap >= 0)
             {

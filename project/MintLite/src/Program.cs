@@ -108,6 +108,9 @@ namespace MintLite
                 try { PluginData.StorageSet("selftest-a", new System.Collections.Generic.Dictionary<string, object> { { "big", new string('x', 4000) } }, 1); }
                 catch (PluginError ex) { quota = ex.Code == "QUOTA_EXCEEDED"; }
                 Check("plugin storage quota", quota);
+                string calc;
+                Check("omnibox calculator", MainForm.TryCalculate("1+2*3", out calc) && calc == "7" && MainForm.TryCalculate("(2+3)^2/5", out calc) && calc == "5");
+                Check("omnibox calculator ignores dates and addresses", !MainForm.TryCalculate("2026-12-24", out calc) && !MainForm.TryCalculate("192.168.0.1", out calc) && !MainForm.TryCalculate("1+", out calc));
                 Check("plugin id rejects path", !PluginData.IsValidId("../x") && !PluginData.IsValidId("a\\b") && !PluginData.IsValidId("..") && PluginData.IsValidId("my.plugin-1"));
                 var schema = new[] { new PluginSetting { key = "n", type = "number", @default = 5, min = 1, max = 10 } };
                 PluginData.SetSetting("selftest-a", schema, "n", 99);

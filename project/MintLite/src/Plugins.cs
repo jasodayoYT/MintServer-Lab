@@ -20,6 +20,7 @@ namespace MintLite
         public int apiVersion = 0;
         public string[] permissions = Array.Empty<string>();
         public PluginSetting[] settings = Array.Empty<PluginSetting>();
+        public string[] optionalPermissions = Array.Empty<string>(); // 2.8.0: permissions.request で後から許可を求める権限
         public string background = "";
         public int quotaKb = 0;
         public string author = "";
