@@ -98,6 +98,7 @@ namespace MintLite
                 if (S.CacheMb == 64) S.CacheMb = 256;
                 fixedS = true;
             }
+            if (MigratePerformanceSettings(S)) fixedS = true;
             if (fixedS && !inPrivate) Store.Save("settings.json", S);
             LoadUi();
 
@@ -338,29 +339,46 @@ namespace MintLite
 
         Task<CoreWebView2Environment> envTask;
 
+        // 起動引数は自己テストからも確認できるようにまとめる。
+        // JavaScript は実行速度優先、音声 MSE は Chromium の標準上限を使う。
+        internal static string BuildBrowserArgs(Settings settings)
+        {
+            var s = settings ?? new Settings();
+            int limit = Math.Max(1, Math.Min(8, s.RendererLimit));
+            string args =
+                "--renderer-process-limit=" + limit +
+                " --disk-cache-size=" + (Math.Max(16, Math.Min(1024, s.CacheMb)) * 1048576L) +
+                " --media-cache-size=16777216" +
+                " --disable-domain-reliability" +
+                " --no-pings" +
+                " --disable-speech-api" +
+                " --autoplay-policy=document-user-activation-required" +
+                " --enable-features=UseEcoQoSForBackgroundProcess" +
+                " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate,msWebOOUI,msPdfOOUI" + (s.LightMode ? ",SpareRendererForSitePerProcess" : "");
+
+            // 明示的に設定された場合だけ、メモリ優先のJS最適化を使用する。
+            if (s.LightMode && s.JsSizeFirst) args += " --js-flags=--optimize-for-size";
+            if (s.LightMode)
+                args += " --process-per-site --mse-video-buffer-size-limit-mb=96";
+            if (!s.HardwareAccel) args += " --disable-gpu";
+            return args;
+        }
+
+        internal static bool MigratePerformanceSettings(Settings settings)
+        {
+            if (settings == null || settings.Ver >= 9) return false;
+            settings.Ver = 9;
+            // 旧版はサイズ優先JSが既定だった。通常のブラウジングと音楽再生の応答性を優先する。
+            settings.JsSizeFirst = false;
+            return true;
+        }
+
         Task<CoreWebView2Environment> CreateEnvironmentAsync()
         {
             try
             {
-                int limit = Math.Max(1, Math.Min(8, S.RendererLimit));
-                // SmartScreen・部品更新(証明書失効リストなど)は止めない。ブラウザ全体の裏処理の抑制も無効にしない。
-                string args =
-                    "--renderer-process-limit=" + limit +
-                    " --disk-cache-size=" + (Math.Max(16, Math.Min(1024, S.CacheMb)) * 1048576L) +
-                    " --media-cache-size=16777216" +
-                    " --disable-domain-reliability" +
-                    " --no-pings" +
-                    " --disable-speech-api" +
-                    " --autoplay-policy=user-gesture-required" +
-                    " --enable-features=UseEcoQoSForBackgroundProcess" +
-                    " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate,msWebOOUI,msPdfOOUI" + (S.LightMode ? ",SpareRendererForSitePerProcess" : "");
-                // 超軽量モード: 予備の描画プロセスを持たず、同じサイトは1プロセスにまとめ、JSエンジンはサイズ優先にする
-                if (S.LightMode && S.JsSizeFirst) args += " --js-flags=--optimize-for-size";
-                if (S.LightMode) args += " --process-per-site"
-                    + " --mse-video-buffer-size-limit-mb=96 --mse-audio-buffer-size-limit-mb=6"; // 先読みする動画データの上限
-                if (!S.HardwareAccel) args += " --disable-gpu";
-
-                var opts = new CoreWebView2EnvironmentOptions(args, S.TranslateLang);
+                // SmartScreen・部品更新(証明書失効リストなど)は止めない。
+                var opts = new CoreWebView2EnvironmentOptions(BuildBrowserArgs(S), S.TranslateLang);
                 return CoreWebView2Environment.CreateAsync(null, Path.Combine(Store.Dir, "WebView2"), opts);
             }
             catch (Exception ex) { return Task.FromException<CoreWebView2Environment>(ex); }
@@ -536,6 +554,7 @@ namespace MintLite
                 w.NavigationCompleted += async (s, e) =>
                 {
                     t.Busy = false;
+                    t.HostName = Blocker.ExtractHost(w.Source); // ダウンロードなどで移動しなかった場合に戻す
                     if (t == cur) UpdateProgress();
                     if (t == cur) { reload.Text = "↻"; reload.Glyph = "\uE72C"; UpdateNav(); UpdateShield(); }
                     RecordHistory(t.Title, t.Url);

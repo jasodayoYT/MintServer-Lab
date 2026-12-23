@@ -19,7 +19,7 @@ namespace MintLite
         public const string DefaultSearch = "https://www.google.com/search?q={0}";
         public const string DefaultNewTab = "https://mint.local/newtab.html";
 
-        public int Ver = 8;
+        public int Ver = 9;
         public string Search = DefaultSearch;
         public string Home = DefaultNewTab;
         public string NewTabMode = "mint"; // "mint" | "custom" | "blank"
@@ -40,8 +40,8 @@ namespace MintLite
         public int SuspendSeconds = 30;
         public int SleepMinutes = 5;
         public int RendererLimit = 2;
-        public bool LightMode = true;        // 超軽量モード(予備プロセスなし・JSはサイズ優先)
-        public bool JsSizeFirst = true;      // 超軽量モード中、JSエンジンを省メモリ寄りにする
+        public bool LightMode = true;        // 超軽量モード(予備プロセスなし・同じサイトは1プロセス)
+        public bool JsSizeFirst = false;     // 明示時のみJSエンジンを省メモリ優先にする(既定は速度優先)
         public int MaxLiveTabs = 0;          // 読み込んだままにするタブの上限(0=制限なし)
         public int MemoryTargetMb = 800;     // 超えたら裏のタブを眠らせる(0=しない)
         public string VideoQuality = "auto"; // YouTube の画質の上限(既定は制限なし=4Kも選べる) "auto" | "1080" | "720" | "480"

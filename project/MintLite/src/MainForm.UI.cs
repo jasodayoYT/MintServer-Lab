@@ -100,11 +100,10 @@ namespace MintLite
             {
                 foreach (var t in tabs.Where(x => x != cur && x.Ctl != null && !x.Pinned).OrderBy(x => x.Last).ToList())
                 {
-                    if (closing || t == cur || t.Ctl == null || t.Web == null || t.Busy || t.Creating || t.Suspending || IsAudible(t) || MediaRecent(t)) continue;
+                    if (closing || t == cur || IsSpotifyProtected(t) || t.Ctl == null || t.Web == null || t.Busy || t.Creating || t.Suspending || IsAudible(t) || MediaRecent(t)) continue;
                     if ((DateTime.Now - t.Last).TotalSeconds < 60) continue; // 切り替えたばかりのタブは残す
                     var w = t.Web;
-                    if (t.Suspended) { w.Resume(); t.Suspended = false; }
-                    if (await HasInputAsync(w)) continue;
+                    if (t.Suspended ? t.HasInput : await HasInputAsync(w)) continue; // 停止中は停止前の確認結果を使う
                     if (closing || t == cur || t.Web != w) continue;
                     DisposeWebView(t);
                     RefreshBar();
