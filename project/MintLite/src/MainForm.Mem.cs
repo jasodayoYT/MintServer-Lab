@@ -73,6 +73,29 @@ namespace MintLite
 
         bool IsOnScreen(Tab t) { return t == cur && WindowState != FormWindowState.Minimized; }
 
+        // Spotify Web Player と認証タブは、停止/再開後に再生セッションが復旧しない場合があるため、
+        // バックグラウンドでも WebView2 を生かしたままにする。
+        internal static bool IsSpotifyProtectedHost(string host)
+        {
+            if (string.IsNullOrWhiteSpace(host)) return false;
+            host = host.Trim().TrimEnd('.');
+            return HostEqualsOrSubdomain(host, "open.spotify.com") ||
+                HostEqualsOrSubdomain(host, "accounts.spotify.com");
+        }
+
+        static bool HostEqualsOrSubdomain(string host, string domain)
+        {
+            return host.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
+                (host.Length > domain.Length && host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase));
+        }
+
+        bool IsSpotifyProtected(Tab t)
+        {
+            if (t == null) return false;
+            string host = string.IsNullOrWhiteSpace(t.HostName) ? Blocker.ExtractHost(t.Url) : t.HostName;
+            return IsSpotifyProtectedHost(host);
+        }
+
         static bool IsAudible(Tab t)
         {
             try { return t.Web != null && t.Web.IsDocumentPlayingAudio; } catch { return false; }
@@ -106,7 +129,7 @@ namespace MintLite
 
         async Task<bool> SuspendTabAsync(Tab t)
         {
-            if (closing || t.Closed || t.Ctl == null || t.Web == null || t.Suspended || t.Suspending || t.Busy || t.Creating) return false;
+            if (closing || t.Closed || IsSpotifyProtected(t) || t.Ctl == null || t.Web == null || t.Suspended || t.Suspending || t.Busy || t.Creating) return false;
             if (IsOnScreen(t) || DateTime.Now < t.RetrySuspendAt) return false;
             var w = t.Web;
             t.Suspending = true;
@@ -170,7 +193,7 @@ namespace MintLite
                 foreach (var t in tabs.ToList())
                 {
                     if (closing) return;
-                    if (t == cur || t.Closed || t.Ctl == null || t.Busy || t.Creating || t.Suspending) continue;
+                    if (t == cur || t.Closed || IsSpotifyProtected(t) || t.Ctl == null || t.Busy || t.Creating || t.Suspending) continue;
                     var idleSec = (now - t.Last).TotalSeconds;
                     if (idleSec < S.SuspendSeconds || MediaRecent(t)) continue;
                     if (S.Sleep && !t.Pinned && idleSec >= S.SleepMinutes * 60)
@@ -202,7 +225,7 @@ namespace MintLite
             foreach (var t in tabs)
             {
                 if (t == cur) { t.Last = now; continue; }
-                if (t.Closed || t.Ctl == null) continue;
+                if (t.Closed || t.Ctl == null || IsSpotifyProtected(t)) continue;
                 hasBackground = true;
                 double due = double.MaxValue;
                 if (!t.Suspended) due = S.SuspendSeconds - (now - t.Last).TotalSeconds;
@@ -228,7 +251,7 @@ namespace MintLite
             bool changed = false;
             foreach (var t in live.Skip(Math.Max(0, S.MaxLiveTabs - 1)))
             {
-                if (t.Pinned || t.Busy || t.Creating || t.Suspending || (t.Suspended && t.HasInput) || MediaRecent(t)) continue;
+                if (IsSpotifyProtected(t) || t.Pinned || t.Busy || t.Creating || t.Suspending || (t.Suspended && t.HasInput) || MediaRecent(t)) continue;
                 DisposeWebView(t); changed = true;
             }
             if (changed) RefreshBar();
@@ -284,7 +307,7 @@ namespace MintLite
                 foreach (var t in tabs.ToList())
                 {
                     if (closing) return;
-                    if (IsAudible(t) || t.AudibleUntil > DateTime.Now) continue;
+                    if (IsSpotifyProtected(t) || IsAudible(t) || t.AudibleUntil > DateTime.Now) continue;
                     if (await SuspendTabAsync(t)) changed = true;
                 }
                 if (changed) RefreshBar();
