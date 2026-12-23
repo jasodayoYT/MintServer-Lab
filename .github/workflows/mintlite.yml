@@ -88,57 +88,7 @@ jobs:
           $baseline = @(
             foreach ($release in $releases) {
               if ($release.isDraft -or $release.isPrerelease) { continue }
-              if ($release.tagName -match '^mintlite-v(\d+\.\d+\.\d+)
-
-      - name: Upload build and results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: mintlite-build
-          path: |
-            project/MintLite/dist
-            project/MintLite/perf.csv
-
-      - name: Release (zip + sha256)
-        if: github.ref == 'refs/heads/main'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view "mintlite-v$env:VER" *> $null
-          if ($LASTEXITCODE -eq 0) { Write-Host "release mintlite-v$env:VER already exists; not overwriting"; "RELEASE_SKIPPED=1" | Out-File -Append -Encoding ascii $env:GITHUB_ENV; exit 0 }
-          gh release create "mintlite-v$env:VER" "MintLite-$env:VER.zip" "MintLite-$env:VER.zip.sha256" --title "MintLite $env:VER" --notes-file CHANGELOG.md --target ${{ github.sha }}
-          if ($LASTEXITCODE -ne 0) { throw 'release create failed' }
-
-      - name: Self-test (GitHub release check, download, SHA-256, extract)
-        if: github.ref == 'refs/heads/main'
-        shell: pwsh
-        env:
-          MINTLITE_GH_TOKEN: ${{ github.token }}
-        run: |
-          Start-Sleep -Seconds 5
-          $p = Start-Process -FilePath (Resolve-Path out/MintLite.exe).Path -ArgumentList '--selftest-update','st-update.txt','download' -Wait -PassThru
-          Get-Content st-update.txt
-          if ($p.ExitCode -ne 0) { throw 'update self-test failed' }
-
-      - name: Self-test (Discord notification)
-        if: env.HAS_HOOK == 'true'
-        shell: pwsh
-        env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          MINTLITE_TITLE: 'MintLite の新しいバージョンをリリースしました'
-          MINTLITE_BODY: 'GitHub Releases の自動更新テストを通過しました(ダウンロード→SHA-256検証→展開)。設定の「アップデートを確認」から更新できます。'
-          MINTLITE_URL: 'https://github.com/jasodayoYT/MintServer-Lab/releases'
-        run: |
-          $p = Start-Process -FilePath (Resolve-Path out/MintLite.exe).Path -ArgumentList '--selftest-discord','st-discord.txt' -Wait -PassThru
-          Get-Content st-discord.txt
-          if ($p.ExitCode -ne 0) { throw 'discord self-test failed' }
-
-      - name: Discord not verified (no secret)
-        if: env.HAS_HOOK != 'true'
-        shell: pwsh
-        run: Write-Host 'DISCORD_WEBHOOK_URL secret is not set; Discord delivery was NOT verified.'
-) {
+              if ($release.tagName -match '^mintlite-v([0-9]+[.][0-9]+[.][0-9]+)$') {
                 $versionText = $Matches[1]
                 $parsedVersion = [version]$versionText
                 if ($parsedVersion -lt $currentVersion) {
