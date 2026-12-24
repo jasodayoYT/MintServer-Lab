@@ -58,6 +58,7 @@ namespace MintLite
             SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0037);
             Bounds = Screen.FromControl(this).Bounds;
             ResumeLayout(true);
+            LayoutViews();
         }
 
         void ExitFs()
@@ -74,6 +75,7 @@ namespace MintLite
             bmBar.Visible = S.ShowBookmarksBar;
             ResumeLayout(true);
             LayoutBar();
+            LayoutViews();
             if (cur != null && cur.Ctl != null) { try { cur.Ctl.Bounds = cur.Host.ClientRectangle; } catch { } }
         }
 
@@ -269,7 +271,7 @@ namespace MintLite
 
         static readonly HashSet<string> SettingKeys = new HashSet<string>
         {
-            "ThemeMode","VerticalTabs","ShowBookmarksBar","Search","NewTabMode","NewTabUrl","Home","Restore","HoverPrefetch","MouseGestures",
+            "ThemeMode","VerticalTabs","VerticalNarrow","ShowBookmarksBar","Search","NewTabMode","NewTabUrl","Home","Restore","HoverPrefetch","MouseGestures",
             "SuggestGoogle","Sleep","SuspendSeconds","SleepMinutes","RendererLimit","HardwareAccel","KeepMediaAlive","Block","CosmeticBlock",
             "StripTracking","TrackingLevel","SavePasswords","AutoFillPasswords","NeverSaveSites","CacheMb","MusicMode","MemoryKeeper","ClearOnExit","ClearWhitelist","AskDownload","DownloadDir","AutoTranslate","TranslateLang",
             "CheckUpdates","LightMode","MemoryTargetMb","VideoQuality","MaxLiveTabs","DevMode",
@@ -279,7 +281,7 @@ namespace MintLite
         void SaveSettingsFrom(Tab t, Dictionary<string, object> msg)
         {
             var warn = new List<string>();
-            bool prevVert = S.VerticalTabs;
+            bool prevVert = S.VerticalTabs, prevNarrow = S.VerticalNarrow;
             bool pLight = S.LightMode; int pCache = S.CacheMb; int pLimit = S.RendererLimit; bool pHw = S.HardwareAccel, pKeep = S.KeepMediaAlive; string pLang = S.TranslateLang;
             foreach (var kv in msg)
             {
@@ -321,7 +323,7 @@ namespace MintLite
             S.Repair();
             if (!inPrivate) Store.Save("settings.json", S);
             bmBar.Visible = S.ShowBookmarksBar && !fsActive;
-            if (prevVert != S.VerticalTabs) ApplyTabLayout();
+            if (prevVert != S.VerticalTabs || prevNarrow != S.VerticalNarrow) ApplyTabLayout();
             ApplyTheme();
             ApplyBlockAll();
             UpdateMusicMode();
@@ -579,8 +581,9 @@ namespace MintLite
             Item(m, "タブを複製", "", (s, e) => { var nt = AddTab(t.Url, t.Title, true); Fire(SelectTabAsync(nt)); });
             Item(m, t.Pinned ? "タブの固定を解除" : "タブを固定", "", (s, e) => TogglePin(t));
             if (t.Web != null) Item(m, t.Web.IsMuted ? "サイトのミュートを解除" : "サイトをミュート", "", (s, e) => { t.Web.IsMuted = !t.Web.IsMuted; RefreshBar(); });
-            if (t != cur && t.Ctl != null) Item(m, "このタブのメモリを解放", "", (s, e) => { if (t != cur) { DisposeWebView(t); RefreshBar(); } });
+            if (!IsShown(t) && t.Ctl != null) Item(m, "このタブのメモリを解放", "", (s, e) => { if (!IsShown(t)) { DisposeWebView(t); RefreshBar(); } });
             AddGroupMenu(m, t);
+            AddViewMenu(m, t);
             if (IsBookmarkUrl(t.Url)) Item(m, "あとで読むに追加", "", (x, y) => AddReadLater(t));
             m.Items.Add(new ToolStripSeparator());
             Item(m, "タブを閉じる", "Ctrl+W", (s, e) => CloseTab(t));
@@ -619,6 +622,8 @@ namespace MintLite
             Item(m, "新しいウィンドウ", "Ctrl+N", (s, e) => Process.Start(Application.ExecutablePath));
             Item(m, "シークレットウィンドウ", "Ctrl+Shift+N", (s, e) => Process.Start(Application.ExecutablePath, "--inprivate"));
             Item(m, "タブを検索", "Ctrl+Shift+A", (s, e) => ShowTabSearch());
+            if (!inPrivate) m.Items.Add(WorkspaceMenu());
+            if (cur != null) AddViewMenu(m, cur);
             m.Items.Add(new ToolStripSeparator());
 
             var bm = new ToolStripMenuItem("ブックマーク");
@@ -672,6 +677,7 @@ namespace MintLite
             m.Items.Add(new ToolStripSeparator());
 
             Item(m, "このページを翻訳", "", (s, e) => Fire(TranslateCurrentAsync()));
+            Item(m, "このページのQRコードを作成", "", (s, e) => ShowQr());
             Item(m, "リーダーモード", "", (s, e) => { if (cur != null && cur.Web != null) Fire(cur.Web.ExecuteScriptAsync(WebScripts.ReaderModeScript)); });
             Item(m, "ピクチャーインピクチャー", "", (s, e) => { if (cur != null && cur.Web != null) Fire(cur.Web.ExecuteScriptAsync(WebScripts.PipScript)); });
             var tools = new ToolStripMenuItem("その他のツール");

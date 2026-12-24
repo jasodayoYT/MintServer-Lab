@@ -2,7 +2,7 @@
 使い方: python e2e.py <ラベル=exeパス> [...]
 リモートデバッグ(WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS)でページを操作し、psutil で測る。
 """
-import csv, ctypes, json, os, shutil, statistics, subprocess, sys, threading, time, urllib.request, winreg
+import csv, ctypes, hashlib, json, os, shutil, statistics, subprocess, sys, threading, time, urllib.request, winreg
 from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import psutil
@@ -616,6 +616,52 @@ def api_plugins():
         json.dump(grants, f)
 
 
+def catalog_checks():
+    """配布一覧の SHA-256 がリポジトリのファイルと一致すること(ずれると利用者が追加できない)"""
+    root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugin-catalog")
+    checks = []
+    with open(os.path.join(root, "index.json"), encoding="utf-8") as f:
+        items = json.load(f)
+    for item in items:
+        ok = True
+        for entry in item["files"]:
+            with open(os.path.join(root, item["id"], entry["path"]), "rb") as f:
+                ok = ok and hashlib.sha256(f.read()).hexdigest() == entry["sha256"]
+        checks.append(("catalog hashes: " + item["id"], ok))
+    return checks
+
+
+def settings_page_checks(exe):
+    """プラグイン独自の設定画面で settingsScript が動くこと"""
+    reset_profile(block=False)
+    root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugin-catalog")
+    d = os.path.join(DATA, "plugins", "page-stats")
+    shutil.copytree(os.path.join(root, "page-stats"), d)
+    with open(os.path.join(d, "manifest.json"), encoding="utf-8") as f:
+        m = json.load(f)
+    m["enabled"] = True
+    with open(os.path.join(d, "manifest.json"), "w", encoding="utf-8") as f:
+        json.dump(m, f)
+    with open(os.path.join(DATA, "plugin-grants.json"), "w") as f:
+        json.dump({"page-stats": ["storage"]}, f)
+    proc, t0 = start(exe)
+    checks = []
+    try:
+        wait_hit("/p?n=1", t0)
+        time.sleep(4)
+        evaluate("/p?n=1", "location.href='https://page-stats.mintplugin.local/settings.html';1")
+        time.sleep(5)
+        got = evaluate("/settings.html", "document.documentElement.getAttribute('data-ready')+':'+document.getElementById('speed').value+':'+typeof window.mint")
+        print("INFO plugin settings page: %s" % got)
+        checks.append(("plugin settings page runs its script (page itself has no mint)", got == "1:500:undefined"))
+    except Exception as ex:
+        print("INFO plugin settings page error: %r" % ex)
+        checks.append(("plugin settings page runs its script (page itself has no mint)", False))
+    finally:
+        stop(proc)
+    return checks
+
+
 def api_checks(exe):
     checks = []
     api_plugins()
@@ -709,6 +755,13 @@ def main():
             failed = failed or not ok
     except Exception as ex:
         print("FAIL api checks: %r" % ex)
+        failed = True
+    try:
+        for name, ok in catalog_checks() + settings_page_checks(os.path.abspath(builds[-1][1])):
+            print("%s %s" % ("PASS" if ok else "FAIL", name))
+            failed = failed or not ok
+    except Exception as ex:
+        print("FAIL plugin page / catalog checks: %r" % ex)
         failed = True
     try:
         for name, ok in window_checks(os.path.abspath(builds[-1][1])):

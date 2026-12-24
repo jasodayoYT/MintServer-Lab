@@ -50,6 +50,7 @@ namespace MintLite
             if (closing || WindowState == lastWindowState) return;
             lastWindowState = WindowState;
             SyncVisibility();
+            LayoutViews();
             UpdateMusicMode();
             Emit("events.onWindowStateChanged", new { state = WindowState == FormWindowState.Minimized ? "minimized" : WindowState == FormWindowState.Maximized ? "maximized" : "normal" });
             Emit(WindowState == FormWindowState.Minimized ? "runtime.onSuspend" : "runtime.onResume", null);
@@ -71,7 +72,7 @@ namespace MintLite
         // ---------------------------------------------------------- タブの停止と再開
         // 停止は TrySuspendAsync / Resume だけを使う(MemoryUsageTargetLevel とは併用しない)。
 
-        bool IsOnScreen(Tab t) { return t == cur && WindowState != FormWindowState.Minimized; }
+        bool IsOnScreen(Tab t) { return IsShown(t) && WindowState != FormWindowState.Minimized; }
 
         // Spotify Web Player と認証タブは、停止/再開後に再生セッションが復旧しない場合があるため、
         // バックグラウンドでも WebView2 を生かしたままにする。
@@ -137,6 +138,7 @@ namespace MintLite
             try
             {
                 t.HasInput = await HasInputAsync(w); // 停止中はページが変わらないので、ここで調べておく
+                await CollectGarbageAsync(w); // 裏に回ったページの使い終わった JavaScript のメモリを返す
                 if (closing || t.Closed || t.Web != w || IsOnScreen(t)) return false;
                 t.Ctl.IsVisible = false; // 非表示にしてからでないと停止できない
                 bool ok = await w.TrySuspendAsync();
@@ -196,7 +198,7 @@ namespace MintLite
                 foreach (var t in tabs.ToList())
                 {
                     if (closing) return;
-                    if (t == cur || t.Closed || IsSpotifyProtected(t) || t.Ctl == null || t.Busy || t.Creating || t.Suspending) continue;
+                    if (IsShown(t) || t.Closed || IsSpotifyProtected(t) || t.Ctl == null || t.Busy || t.Creating || t.Suspending) continue;
                     var idleSec = (now - t.Last).TotalSeconds;
                     if (idleSec < S.SuspendSeconds || MediaRecent(t)) continue;
                     if (S.Sleep && !t.Pinned && t.Priority < 1 && idleSec >= SleepAfterSeconds(t))
@@ -205,7 +207,7 @@ namespace MintLite
                         var w = t.Web;
                         if (t.Suspended || !await HasInputAsync(w))
                         {
-                            if (!closing && t != cur && t.Web == w) { DisposeWebView(t); changed = true; }
+                            if (!closing && !IsShown(t) && t.Web == w) { DisposeWebView(t); changed = true; }
                             continue;
                         }
                     }
@@ -227,7 +229,7 @@ namespace MintLite
             bool hasBackground = false;
             foreach (var t in tabs)
             {
-                if (t == cur) { t.Last = now; continue; }
+                if (IsShown(t)) { t.Last = now; continue; }
                 if (t.Closed || t.Ctl == null || IsSpotifyProtected(t)) continue;
                 hasBackground = true;
                 double due = double.MaxValue;
@@ -250,7 +252,7 @@ namespace MintLite
         void EnforceTabLimit()
         {
             if (S.MaxLiveTabs <= 0 || closing) return;
-            var live = tabs.Where(t => t != cur && t.Ctl != null).OrderByDescending(t => t.Last).ToList();
+            var live = tabs.Where(t => !IsShown(t) && t.Ctl != null).OrderByDescending(t => t.Last).ToList();
             bool changed = false;
             foreach (var t in live.Skip(Math.Max(0, S.MaxLiveTabs - 1)))
             {

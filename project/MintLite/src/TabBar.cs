@@ -23,6 +23,18 @@ namespace MintLite
         public int Active;
         public bool IsMaximized;
         public bool Vertical;
+        public bool Narrow; // 縦型タブを細く畳んだ状態
+        // 畳んだグループ: null = 通常、"" = 隠れている、文字列 = まとめ札(グループごとに1つ)
+        public List<string> Folded = new List<string>();
+        public event Action<int> UnfoldGroup;
+        public event Action ToggleNarrow;
+        public const int NarrowWidth = 56;
+        const int ChipW = 108;
+        bool IsHidden(int i) { return i < Folded.Count && Folded[i] != null && Folded[i].Length == 0; }
+        bool IsChip(int i) { return i < Folded.Count && !string.IsNullOrEmpty(Folded[i]); }
+        float TargetW(int i) { return IsHidden(i) ? 0 : IsChip(i) ? ChipW : IsPinned(i) ? PinW : TabW(); }
+        Rectangle NarrowRect() { return new Rectangle(8, Height - 36, Width - 16, 28); }
+        bool hoverNarrow;
         public ThemePalette Theme = ThemePalette.Light();
 
         public event Action<int> SelectTab, CloseTab;
@@ -42,7 +54,7 @@ namespace MintLite
         float WidthOf(int i)
         {
             float w;
-            return i < Ids.Count && widths.TryGetValue(Ids[i], out w) ? w : (IsPinned(i) ? PinW : TabW());
+            return i < Ids.Count && widths.TryGetValue(Ids[i], out w) ? w : TargetW(i);
         }
 
         /// <summary>幅と重なり表示を目標値へ少しずつ近づける。変化がなくなったらタイマーを止める。</summary>
@@ -52,7 +64,7 @@ namespace MintLite
             for (int i = 0; i < Ids.Count; i++)
             {
                 int id = Ids[i];
-                float target = IsPinned(i) ? PinW : TabW(), w;
+                float target = TargetW(i), w;
                 if (!widths.TryGetValue(id, out w)) w = animations && widths.Count > 0 ? 40 : target;
                 if (Math.Abs(target - w) > 0.8f) { w += (target - w) * 0.3f; moving = true; } else w = target;
                 widths[id] = w;
@@ -91,7 +103,7 @@ namespace MintLite
         public void SetVertical(bool v)
         {
             Vertical = v;
-            if (v) { Dock = DockStyle.Left; Width = 210; }
+            if (v) { Dock = DockStyle.Left; Width = Narrow ? NarrowWidth : 210; }
             else { Dock = DockStyle.Top; Height = 46; }
             Invalidate();
         }
@@ -100,19 +112,26 @@ namespace MintLite
         int CapAreaW() { return CapW * 3 + 6; }
         bool IsPinned(int i) { return i < Pinned.Count && Pinned[i]; }
         const int PinW = 44;
-        bool CanClose(int i) { return !IsPinned(i) && TabRect(i).Width >= 72; }
+        bool CanClose(int i) { return !IsPinned(i) && !IsChip(i) && TabRect(i).Width >= 72; }
 
         int TabW()
         {
-            int pins = 0; for (int i = 0; i < Titles.Count; i++) if (IsPinned(i)) pins++;
-            int n = Math.Max(1, Titles.Count - pins);
-            int avail = Width - CapAreaW() - 56 - pins * PinW;
+            int pins = 0, chips = 0, hidden = 0;
+            for (int i = 0; i < Titles.Count; i++) { if (IsHidden(i)) hidden++; else if (IsChip(i)) chips++; else if (IsPinned(i)) pins++; }
+            int n = Math.Max(1, Titles.Count - pins - chips - hidden);
+            int avail = Width - CapAreaW() - 56 - pins * PinW - chips * ChipW;
             return Math.Max(48, Math.Min(248, avail / n));
         }
 
         Rectangle TabRect(int i)
         {
-            if (Vertical) return new Rectangle(8, 46 + i * 38, Width - 16, 34);
+            if (Vertical)
+            {
+                if (IsHidden(i)) return Rectangle.Empty;
+                int row = 0;
+                for (int k = 0; k < i; k++) if (!IsHidden(k)) row++;
+                return new Rectangle(8, 46 + row * 38, Width - 16, 34);
+            }
             float x = 8;
             for (int k = 0; k < i; k++) x += WidthOf(k);
             return new Rectangle((int)x, 7, (int)WidthOf(i), Height - 7);
@@ -148,9 +167,22 @@ namespace MintLite
                 for (int i = 0; i < Titles.Count; i++)
                 {
                     var full = TabRect(i);
+                    if (IsHidden(i) && (Vertical || full.Width < 8)) continue;
                     // 当たり判定は TabRect のまま、見た目だけ少し内側の浮いた形にする
                     var r = Vertical ? full : new Rectangle(full.X + 2, full.Y, Math.Max(4, full.Width - 4), full.Height - 5);
-                    bool act = i == Active, pin = IsPinned(i);
+                    bool act = i == Active, pin = IsPinned(i) || (Vertical && Narrow);
+                    if (IsHidden(i)) continue;
+                    if (IsChip(i))
+                    {
+                        var col = i < GroupColors.Count && !GroupColors[i].IsEmpty ? GroupColors[i] : Theme.Accent;
+                        var cr = new Rectangle(r.X + 1, r.Y + 3, Math.Max(4, r.Width - 2), Math.Max(4, r.Height - 6));
+                        using (var p = Gfx.Round(cr, 9))
+                        using (var cb = new SolidBrush(Color.FromArgb(i == hover ? 80 : 46, col)))
+                        using (var edge = new Pen(col))
+                        { g.FillPath(cb, p); g.DrawPath(edge, p); }
+                        TextRenderer.DrawText(g, Vertical && Narrow ? "▸" : "▸ " + Folded[i], Font, cr, Theme.TextActive, Gfx.Center);
+                        continue;
+                    }
                     if (act)
                     {
                         float s = 1f;
@@ -208,13 +240,20 @@ namespace MintLite
                     }
                 }
 
+                if (Vertical)
+                {
+                    var nr = NarrowRect();
+                    if (hoverNarrow) using (var p = Gfx.Round(nr, 8)) g.FillPath(hovB, p);
+                    TextRenderer.DrawText(g, Narrow ? "»" : "« タブを畳む", Font, nr, Theme.TextSub, Gfx.Center);
+                }
+
                 var pr = PlusRect();
                 if (hoverPlus)
                 {
                     using (var p = Gfx.Round(pr, 8)) g.FillPath(hovB, p);
                 }
                 if (Vertical)
-                    TextRenderer.DrawText(g, "+ 新しいタブ", Font, pr, Theme.TextNormal, Gfx.Center);
+                    TextRenderer.DrawText(g, Narrow ? "+" : "+ 新しいタブ", Font, pr, Theme.TextNormal, Gfx.Center);
                 else
                     DrawPlus(g, pr, Theme.TextNormal);
 
@@ -302,8 +341,10 @@ namespace MintLite
             bool hc = h >= 0 && CanClose(h) && CloseRect(h).Contains(e.Location);
             bool hp = PlusRect().Contains(e.Location);
             int hcap = HitCap(e.Location);
-            if (h != hover || hc != hoverClose || hp != hoverPlus || hcap != hoverCap)
+            bool hn = Vertical && NarrowRect().Contains(e.Location);
+            if (h != hover || hc != hoverClose || hp != hoverPlus || hcap != hoverCap || hn != hoverNarrow)
             {
+                hoverNarrow = hn;
                 hover = h; hoverClose = hc; hoverPlus = hp; hoverCap = hcap;
                 Step();
             }
@@ -318,7 +359,7 @@ namespace MintLite
 
         protected override void OnMouseLeave(EventArgs e)
         {
-            hover = -1; hoverClose = false; hoverPlus = false; hoverCap = -1;
+            hover = -1; hoverClose = false; hoverPlus = false; hoverCap = -1; hoverNarrow = false;
             Step();
             if (HoverTab != null) HoverTab(-1);
             base.OnMouseLeave(e);
@@ -339,7 +380,14 @@ namespace MintLite
                 else if (hcap == 2 && CloseWin != null) CloseWin();
                 return;
             }
+            if (e.Button == MouseButtons.Left && Vertical && NarrowRect().Contains(e.Location)) { if (ToggleNarrow != null) ToggleNarrow(); return; }
             int h = HitTab(e.Location);
+            if (h >= 0 && IsChip(h))
+            {
+                if (e.Button == MouseButtons.Left) { if (UnfoldGroup != null) UnfoldGroup(h); }
+                else if (e.Button == MouseButtons.Right && RightClickTab != null) RightClickTab(h, e.Location);
+                return;
+            }
             if (e.Button == MouseButtons.Middle && h >= 0) { if (CloseTab != null) CloseTab(h); return; }
             if (e.Button == MouseButtons.Right && h >= 0) { if (RightClickTab != null) RightClickTab(h, e.Location); return; }
             if (e.Button != MouseButtons.Left) return;

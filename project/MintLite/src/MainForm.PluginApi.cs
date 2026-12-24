@@ -102,7 +102,10 @@ namespace MintLite
             PluginWorlds old;
             if (worlds.TryGetValue(web, out old)) old.Contexts.Clear(); // 前の文書のワールドは消えている
             if (inPrivate) return;
-            var list = Plugins.List.Where(p => Active(p) && Plugins.Matches(p, t.Url) && !string.IsNullOrEmpty(p.CombinedJs)).ToList();
+            string pageId = Plugins.PageId(t.Url); // プラグイン自身の設定画面では、そのプラグインの settingsScript だけを動かす
+            var list = Plugins.List.Where(p => Active(p) && (pageId != null
+                ? string.Equals(p.Manifest.id, pageId, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(p.SettingsJs)
+                : Plugins.Matches(p, t.Url) && !string.IsNullOrEmpty(p.CombinedJs))).ToList();
             if (list.Count == 0) return;
             try
             {
@@ -111,7 +114,7 @@ namespace MintLite
                 foreach (var p in list)
                 {
                     if (t.Web != web) return;
-                    try { await AddWorldAsync(w, p, frame, p.CombinedJs, p.CombinedCss); }
+                    try { await AddWorldAsync(w, p, frame, pageId != null ? p.SettingsJs : p.CombinedJs, pageId != null ? null : p.CombinedCss); }
                     catch (Exception ex) { PluginData.AddLog(p.Manifest.id, "ERROR", "load", ex.GetType().Name, ex.Message); }
                 }
                 Emit("events.onPageReady", new { url = t.Url }, t);
@@ -291,6 +294,9 @@ namespace MintLite
                 case "debug.clearLogs": foreach (var l in PluginData.Logs.Where(l => l.plugin == id).ToList()) PluginData.Logs.Remove(l); return true;
                 case "plugin.getManifest": return mf;
                 case "plugin.getVersion": return mf.version;
+                case "action.setBadge":
+                case "action.setTitle":
+                case "action.openSettingsPage": return ActionApi(p, api, a);
                 default: return await ApiExtraAsync(c, api, a);
             }
         }
@@ -393,6 +399,8 @@ namespace MintLite
             ScheduleAlarms();
             CleanPluginRegistrations();
             StopBackground();
+            RebuildPluginButtons();
+            foreach (var t in tabs) if (t.Web != null) MapPluginPages(t.Web);
             Fire(EnsureBackgroundAsync());
         }
 

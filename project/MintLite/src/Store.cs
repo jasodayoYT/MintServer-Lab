@@ -6,7 +6,8 @@ using System.Web.Script.Serialization;
 
 namespace MintLite
 {
-    public class SessionTab { public string Url; public string Title; public bool Pinned; public string Group; public int GroupColor; }
+    public class SessionTab { public string Url; public string Title; public bool Pinned; public string Group; public int GroupColor; public bool Folded; }
+    public class Workspace { public string Name; public List<SessionTab> Tabs = new List<SessionTab>(); }
     public class Bookmark { public string Title; public string Url; }
     public class HistoryItem { public string Title; public string Url; public string Time; }
     public class SitePermission { public string Origin; public string Kind; public bool Allow; }
@@ -27,6 +28,10 @@ namespace MintLite
         public string Theme = "chrome";    // 旧: "chrome" | "mint" | "dark" | "nord"
         public string ThemeMode = "system"; // "light" | "dark" | "system"
         public bool VerticalTabs = false;
+        public bool VerticalNarrow = false;
+        public string Workspace = "";        // 使用中のワークスペース名
+        public int QrDot = 0, QrEye = 0;     // QRコードの見た目
+        public string QrFore = "000000", QrFore2 = "", QrEyeColor = "", QrBack = "FFFFFF", QrText = "";
         public bool ShowHomeButton = true;
         public bool Animations = true;
         public string NewTabBackground = ""; // PagesDir に置いた画像のファイル名

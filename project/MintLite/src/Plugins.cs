@@ -26,7 +26,13 @@ namespace MintLite
         public string author = "";
         public string license = "";
         public string icon = "";
+        // 2.9.0: ツールバーボタンと独自の設定画面
+        public PluginAction action;
+        public string settingsPage = "";
+        public string settingsScript = "";
     }
+
+    public class PluginAction { public string title = ""; public string icon = ""; }
 
     public class LoadedPlugin
     {
@@ -36,6 +42,7 @@ namespace MintLite
         public string CombinedJs;
         public Regex[] MatchRegexes;
         public string BackgroundJs;
+        public string SettingsJs;
         public string Error = "";
         public bool IsApi { get { return Manifest.apiVersion > 0; } }
     }
@@ -142,10 +149,12 @@ namespace MintLite
                 long total = 0;
                 p.CombinedCss = ReadFiles(p.Dir, p.Manifest.css, false, ref total);
                 p.CombinedJs = ReadFiles(p.Dir, p.Manifest.js, true, ref total);
+                if (p.IsApi && !string.IsNullOrEmpty(p.Manifest.settingsScript))
+                    p.SettingsJs = ReadFiles(p.Dir, new[] { p.Manifest.settingsScript }, true, ref total);
                 if (p.IsApi && !string.IsNullOrEmpty(p.Manifest.background))
                     p.BackgroundJs = ReadFiles(p.Dir, new[] { p.Manifest.background }, true, ref total);
             }
-            catch (Exception ex) { p.CombinedCss = p.CombinedJs = p.BackgroundJs = null; p.Error = "ファイルを読めません"; Log.Error("plugin-content", ex); }
+            catch (Exception ex) { p.CombinedCss = p.CombinedJs = p.BackgroundJs = p.SettingsJs = null; p.Error = "ファイルを読めません"; Log.Error("plugin-content", ex); }
         }
 
         public static bool Toggle(string id, bool enabled)
@@ -153,7 +162,7 @@ namespace MintLite
             var p = List.Find(x => x.Manifest.id == id);
             if (p == null) return false;
             p.Manifest.enabled = enabled;
-            if (enabled) LoadContent(p); else p.CombinedCss = p.CombinedJs = p.BackgroundJs = null;
+            if (enabled) LoadContent(p); else p.CombinedCss = p.CombinedJs = p.BackgroundJs = p.SettingsJs = null;
             try
             {
                 string mfPath = Path.Combine(p.Dir, "manifest.json");
@@ -202,6 +211,25 @@ namespace MintLite
             return dir;
         }
 
+        public const string PageSuffix = ".mintplugin.local";
+
+        /// <summary>プラグインの設定画面の URL ならそのプラグインの ID、それ以外は null</summary>
+        public static string PageId(string url)
+        {
+            Uri u;
+            if (!Uri.TryCreate(url ?? "", UriKind.Absolute, out u) || u.Scheme != "https" || !u.Host.EndsWith(PageSuffix, StringComparison.OrdinalIgnoreCase)) return null;
+            return u.Host.Substring(0, u.Host.Length - PageSuffix.Length);
+        }
+
+        /// <summary>設定画面の URL。画面が無いか、ID がホスト名に使えない場合は null。</summary>
+        public static string PageUrl(LoadedPlugin p)
+        {
+            string page = p.Manifest.settingsPage;
+            if (!p.IsApi || string.IsNullOrEmpty(page) || !Regex.IsMatch(p.Manifest.id, "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")) return null;
+            string full = SafePath(p.Dir, page);
+            return full != null && File.Exists(full) ? "https://" + p.Manifest.id + PageSuffix + "/" + page.Replace('\\', '/') : null;
+        }
+
         static bool IsMatch(LoadedPlugin p, string url)
         {
             if (!p.Manifest.enabled || p.MatchRegexes == null || p.MatchRegexes.Length == 0) return false;
@@ -217,7 +245,7 @@ namespace MintLite
         public static bool Matches(LoadedPlugin p, string url)
         {
             return !string.IsNullOrEmpty(url) && url.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-                && !url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase) && IsMatch(p, url);
+                && !url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase) && PageId(url) == null && IsMatch(p, url);
         }
 
         public static void CreateApiSample()
@@ -266,7 +294,7 @@ namespace MintLite
 
         public static string BuildInjectionScript(string url)
         {
-            if (string.IsNullOrEmpty(url) || url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrEmpty(url) || url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase) || PageId(url) != null)
                 return null;
 
             StringBuilder sb = null;

@@ -1,0 +1,50 @@
+[
+  {
+    "id": "page-stats",
+    "name": "文字数カウンター",
+    "version": "1.0.0",
+    "description": "ツールバーの「字」ボタンで、表示中のページ(または選択した文章)の文字数と読む時間の目安を表示します。",
+    "files": [
+      {
+        "path": "content.js",
+        "sha256": "8afe9e2a4470a4ec402316e76f6b7d27c67aca73ef10bf73276e419b71999162"
+      },
+      {
+        "path": "manifest.json",
+        "sha256": "02820167b104cb5c7d21c9b9f4025c12bf46b9605be553b764756426b1c33ba8"
+      },
+      {
+        "path": "settings.css",
+        "sha256": "fe0dba69859da014880afac8fafac3945c21802bb73d4f4221676eb4b58dc95f"
+      },
+      {
+        "path": "settings.html",
+        "sha256": "aee7d75953bfa62400241971926e67ffa34a3164d8397a9d31c130a7d480f8ce"
+      },
+      {
+        "path": "settings.js",
+        "sha256": "3f029d0c85ef9542b1e495794f10276a2615477a582106710a19f491b908f262"
+      }
+    ]
+  },
+  {
+    "id": "reading-bar",
+    "name": "読了バー",
+    "version": "1.0.0",
+    "description": "ページの上に、どこまで読んだかを示す細い線を表示します。",
+    "files": [
+      {
+        "path": "content.js",
+        "sha256": "ce2bb428fdbe6555eefcbd0393a8014ae17dec64269416c102ee23e82f343ddc"
+      },
+      {
+        "path": "manifest.json",
+        "sha256": "8f5eb186db5f730e12c91a866ba608c1fdeb8f16447711754c2a31a6d7008228"
+      },
+      {
+        "path": "style.css",
+        "sha256": "acd8cdba6ad66d3d9ee1cd5471dcf9e29569b379b5d23b6e07db18f64485600c"
+      }
+    ]
+  }
+]

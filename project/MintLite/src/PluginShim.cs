@@ -18,6 +18,7 @@ globalThis.__mintUnload=function(){run('plugin.onUnload');E={};styles.forEach(fu
 globalThis.__mintStyle=function(css){var s=document.createElement('style');s.textContent=css;(document.head||document.documentElement).appendChild(s);styles.push(s)};
 function ns(o,path){return new Proxy(o,{get:function(t,k){if(k in t||typeof k!=='string'||k==='then')return t[k];return function(){var e=new Error('この API は未実装です: mint.'+(path?path+'.':'')+k);e.code='NOT_IMPLEMENTED';return Promise.reject(e)}}})}
 var m={
+ action:ns({setBadge:f('action.setBadge'),setTitle:f('action.setTitle'),openSettingsPage:f('action.openSettingsPage'),onClicked:ev('action.onClicked')},'action'),
  settings:ns({registerPage:f('settings.registerPage'),get:f('settings.get'),set:f('settings.set'),reset:f('settings.reset'),onChanged:ev('settings.onChanged'),onButton:ev('settings.onButton')},'settings'),
  storage:{local:ns({get:f('storage.get'),set:f('storage.set'),remove:f('storage.remove'),clear:f('storage.clear'),getBytesInUse:f('storage.getBytesInUse')},'storage.local')},
  tabs:ns({query:f('tabs.query'),getCurrent:f('tabs.getCurrent'),get:f('tabs.get'),create:f('tabs.create'),update:f('tabs.update'),reload:f('tabs.reload'),remove:f('tabs.remove'),activate:f('tabs.activate'),keepAlive:f('tabs.keepAlive'),setPriority:f('tabs.setPriority')},'tabs'),

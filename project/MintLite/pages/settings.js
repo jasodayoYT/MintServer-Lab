@@ -3,7 +3,7 @@
   var S={},info={},cur=location.hash.replace('#','')||'general';
   var PRESETS=[['Google','https://www.google.com/search?q={0}'],['Bing','https://www.bing.com/search?q={0}'],['DuckDuckGo','https://duckduckgo.com/?q={0}'],['Yahoo! JAPAN','https://search.yahoo.co.jp/search?p={0}'],['Brave Search','https://search.brave.com/search?q={0}']];
   var LANGS=[['ja','日本語'],['en','English'],['zh-CN','简体中文'],['zh-TW','繁體中文'],['ko','한국어'],['es','Español'],['fr','Français'],['de','Deutsch'],['pt','Português'],['ru','Русский']];
-  var stor=null,storReq=false;
+  var stor=null,catalog=null,storReq=false;
 
   function save(k,v){var o={};o[k]=v;mint.send('saveSettings',o);S[k]=v}
   function sw(k,after){var cb=el('input',{type:'checkbox'});cb.checked=!!S[k];cb.addEventListener('change',function(){save(k,cb.checked);if(after)after(cb.checked)});return el('label',{class:'switch'},[cb,el('span')])}
@@ -17,7 +17,7 @@
 
   var PAGES=[
     ['general','一般',function(){return[
-      sec('起動',[set('前回のタブを復元する','起動時に閉じたときのタブを開きます',sw('Restore')),set('縦型タブ','タブを左側に縦に並べます',sw('VerticalTabs')),set('ブックマークバーを表示','Ctrl+Shift+B でも切り替えられます',sw('ShowBookmarksBar')),set('ホームボタンを表示','Alt+Home でも開けます',sw('ShowHomeButton'))]),
+      sec('起動',[set('前回のタブを復元する','起動時に閉じたときのタブを開きます',sw('Restore')),set('縦型タブ','タブを左側に縦に並べます',sw('VerticalTabs')),set('縦型タブを細く畳む','アイコンだけの細い表示にします',sw('VerticalNarrow')),set('ブックマークバーを表示','Ctrl+Shift+B でも切り替えられます',sw('ShowBookmarksBar')),set('ホームボタンを表示','Alt+Home でも開けます',sw('ShowHomeButton'))]),
       sec('終了時',[set('終了時に履歴とキャッシュを消す',null,sw('ClearOnExit')),set('消さないサイト(許可リスト)','カンマ区切り。現在は履歴・キャッシュの消去にのみ使われます',txt('ClearWhitelist','example.com, example.org','wide'))]),
       sec('データ',[set('閲覧データを今すぐ消去','履歴・Cookie・キャッシュを消します',btn('消去する…','clearData',null,'danger'))])]}],
     ['appearance','外観',function(){
@@ -111,11 +111,22 @@
         var cb=el('input',{type:'checkbox'});cb.checked=!!p.enabled&&!p.needsApproval;
         cb.addEventListener('change',function(){mint.send('togglePlugin',{id:p.id,enabled:cb.checked})});
         var desc=(p.description||'')+(p.needsApproval?' 【未許可: スイッチを入れると権限を確認します】':'')+(p.error?' 【エラー: '+p.error+'】':'');
-        rows.push(set(p.name+'  v'+p.version,desc,[el('button',{class:'btn small danger',text:'削除',onclick:function(){mint.send('removePlugin',{id:p.id})}}),el('label',{class:'switch'},[cb,el('span')])]));
+        var open=p.hasPage&&p.enabled&&!p.needsApproval?el('button',{class:'btn small',text:'設定を開く',onclick:function(){mint.send('openPluginPage',{id:p.id})}}):null;
+        rows.push(set(p.name+'  v'+p.version,desc,[open,el('button',{class:'btn small danger',text:'削除',onclick:function(){mint.send('removePlugin',{id:p.id})}}),el('label',{class:'switch'},[cb,el('span')])]));
         if(p.api&&p.settings&&p.settings.length)pages.push(pluginSettings(p));
       });
       if(!rows.length)rows=[el('div',{class:'set'},[el('div',{class:'lb muted',text:'プラグインはまだありません'})])];
-      return[sec('インストール済み',rows)].concat(pages,[sec('管理',[set('プラグインを作る','JS/CSSを好きなサイトに差し込めます。サンプルを作って編集できます',[btn('サンプル作成','createSamplePlugin'),btn('フォルダを開く','openPluginsDir'),btn('再読み込み','reloadPlugins')]),set('Chrome拡張(実験的)','拡張機能フォルダを展開して plugins フォルダに置く方式(対応は限定的)',null),set('プラグイン開発者モード','ログ・権限・検査などの開発者向け画面を使います(Ctrl+Shift+D)',[sw('DevMode',render),S.DevMode?btn('開く','navigate',{query:'https://mint.local/dev.html'}):null])])])}],
+      var cat=[set('公式プラグインの配布一覧','MintServer-Lab で公開しているプラグインを追加できます(追加した直後は無効です)',btn(catalog?'再取得':'一覧を取得','getCatalog'))];
+      if(catalog){
+        if(catalog.error)cat.push(set(catalog.error,null,null));
+        else if(!catalog.items.length)cat.push(set('公開中のプラグインはありません',null,null));
+        catalog.items.forEach(function(c){
+          var same=c.installed===c.version;
+          var b=same?el('span',{class:'badge',text:'追加済み'}):el('button',{class:'btn small primary',text:c.installed?'v'+c.version+' に更新':'追加',onclick:function(){mint.send('installPlugin',{id:c.id})}});
+          cat.push(set(c.name+'  v'+c.version,c.description,b));
+        });
+      }
+      return[sec('インストール済み',rows),sec('配布一覧',cat)].concat(pages,[sec('管理',[set('プラグインを作る','JS/CSSを好きなサイトに差し込めます。サンプルを作って編集できます',[btn('サンプル作成','createSamplePlugin'),btn('フォルダを開く','openPluginsDir'),btn('再読み込み','reloadPlugins')]),set('Chrome拡張(実験的)','拡張機能フォルダを展開して plugins フォルダに置く方式(対応は限定的)',null),set('プラグイン開発者モード','ログ・権限・検査などの開発者向け画面を使います(Ctrl+Shift+D)',[sw('DevMode',render),S.DevMode?btn('開く','navigate',{query:'https://mint.local/dev.html'}):null])])])}],
     ['update','アップデートと通知',function(){
       var wb=el('input',{type:'text',class:'wide',placeholder:'https://discord.com/api/webhooks/...'});
       return[sec('アプリの更新',[
@@ -180,6 +191,7 @@
     b[2].onclick=function(){mint.send('saveSettings',{clearWebhook:true});info.webhookSet=false;setTimeout(render,200)};
   }
   mint.on('settingsData',function(d){S=d.settings||{};info=d;if(d.defaults)defs=d.defaults;S.defaults=d.defaults;render()});
+  mint.on('catalogData',function(d){catalog=d;if(cur==='plugins')render()});
   mint.on('storageInfo',function(d){stor=d;storReq=false;if(cur==='storage')render()});
   mint.on('saved',function(d){mint.toast(d.restart?'保存しました(一部は再起動後に反映されます)':'保存しました');(d.warnings||[]).forEach(function(w,i){setTimeout(function(){mint.toast(w)},1800*(i+1))})});
   $('find').addEventListener('input',mint.debounce(render,120));

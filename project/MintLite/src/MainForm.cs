@@ -212,6 +212,7 @@ namespace MintLite
             addr.LostFocus += (s, e) => { pill.Active = false; addr.BackColor = theme.PillBg; BeginInvoke((Action)(() => { if (!suggest.Focused) suggest.Visible = false; })); };
 
             bar.MoveTab += MoveTab;
+            InitViews();
             LocationChanged += (s, e) => { if (cur != null && cur.Ctl != null) { try { cur.Ctl.NotifyParentWindowPositionChanged(); } catch { } } };
             bar.SelectTab += i => { if (i >= 0 && i < tabs.Count) Fire(SelectTabAsync(tabs[i])); };
             bar.CloseTab += i => { if (i >= 0 && i < tabs.Count) CloseTab(tabs[i]); };
@@ -244,6 +245,7 @@ namespace MintLite
             lockIcon.ForeColor = theme.TextSub;
             foreach (var b in new[] { back, fwd, reload, homeBtn, star, pipBtn, dlBtn, accBtn, menu, vMin, vMax, vClose })
                 b.ForeColor = theme.TextNormal;
+            foreach (var b in pluginButtons) b.ForeColor = theme.TextNormal;
             suggest.BackColor = theme.MenuBg; suggest.ForeColor = theme.TextActive;
             foreach (var t in tabs) { t.Host.BackColor = content.BackColor; ApplyColorScheme(t); }
             UpdateShield();
@@ -256,6 +258,7 @@ namespace MintLite
         {
             SuspendLayout();
             Controls.Clear();
+            bar.Narrow = S.VerticalNarrow;
             bar.SetVertical(S.VerticalTabs);
             if (S.VerticalTabs)
             {
@@ -272,6 +275,9 @@ namespace MintLite
                 Controls.Add(bar);
             }
             Controls.Add(suggest); suggest.BringToFront();
+            // Controls.Clear で外れるお知らせとプレビューを戻す
+            if (toast != null) { Controls.Add(toast); toast.BringToFront(); }
+            if (card != null) Controls.Add(card);
             vMin.Visible = vMax.Visible = vClose.Visible = S.VerticalTabs;
             ResumeLayout();
             LayoutBar();
@@ -299,7 +305,14 @@ namespace MintLite
             shield.SetBounds(pipBtn.Left - sw - 4, y, sw, bw);
             int tw = transBtn.PreferredWidth(48);
             transBtn.SetBounds(shield.Left - tw - 2, y, tw, bw);
-            int pl = x + 6, pr = transBtn.Left - 8;
+            int left = transBtn.Left;
+            foreach (var b in pluginButtons)
+            {
+                int pw = b.Badge.Length > 0 || b.Painter != null ? b.PreferredWidth(bw) : bw;
+                left -= pw + 2;
+                b.SetBounds(left, y, pw, bw);
+            }
+            int pl = x + 6, pr = left - 8;
             pill.SetBounds(pl, (h - 40) / 2, Math.Max(120, pr - pl), 40);
             lockIcon.SetBounds(12, 5, 24, 30);
             star.SetBounds(pill.Width - 40, 3, 34, 34);
@@ -410,11 +423,16 @@ namespace MintLite
 
                 if (!inPrivate && S.Restore && S.Tabs.Count > 0)
                 {
-                    foreach (var st in S.Tabs) { var rt = AddTab(st.Url, st.Title, false); rt.Pinned = st.Pinned; rt.Group = st.Group ?? ""; rt.GroupColor = st.GroupColor; }
+                    foreach (var st in S.Tabs) RestoreTab(st);
                     RefreshBar();
                     await SelectTabAsync(tabs[Math.Max(0, Math.Min(S.Active, tabs.Count - 1))]);
                 }
-                else NewHome();
+                else
+                {
+                    S.Workspace = ""; // 前のタブを開いていないので、ワークスペースを上書きしないように外す
+                    NewHome();
+                }
+                RebuildPluginButtons();
 
                 if (!string.IsNullOrEmpty(startUrl))
                 {
@@ -472,18 +490,18 @@ namespace MintLite
         async Task SelectTabAsync(Tab t)
         {
             if (t == null || t.Closed) return;
-            foreach (var x in tabs) x.Host.Visible = (x == t);
-            if (cur != null && cur != t && cur.Ctl != null) cur.Ctl.IsVisible = false;
             if (cur != t && cur != null && !cur.Closed) Emit("events.onVisibilityChanged", new { visible = false }, cur);
             bool changedTab = cur != t;
             if (changedTab && cur != null) cur.Last = DateTime.Now; // 裏に回った時刻から数える
             cur = t; t.Last = DateTime.Now;
             if (changedTab) Emit("events.onVisibilityChanged", new { visible = true }, t);
             RefreshBar(); UpdateAddr(true); UpdateShield(); UpdateTransBtn();
+            LayoutViews();
             await EnsureAsync(t);
             if (cur == t && t.Ctl != null)
             {
                 if (WindowState != FormWindowState.Minimized) ShowTab(t);
+                LayoutViews();
                 if (!addr.Focused) { try { t.Ctl.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); } catch { } }
                 htmlFs = t.Web.ContainsFullScreenElement; UpdateFs();
                 EnforceTabLimit();
@@ -510,6 +528,8 @@ namespace MintLite
                 c.Bounds = t.Host.ClientRectangle;
                 c.IsVisible = IsOnScreen(t);
                 c.ZoomFactorChanged += (s, e) => RememberZoom(t);
+                c.GotFocus += (s, e) => OnViewFocused(t);
+                MapPluginPages(c.CoreWebView2);
 
                 var w = t.Web;
                 w.Settings.IsStatusBarEnabled = false;
@@ -819,7 +839,7 @@ namespace MintLite
                 else if (cmd == "navigate" && msg.ContainsKey("query")) Go(Convert.ToString(msg["query"]));
                 else if (cmd == "getNewTabData")
                 {
-                    int sleeping = tabs.Count(x => (x.Ctl == null || x.Suspended) && x != cur);
+                    int sleeping = tabs.Count(x => (x.Ctl == null || x.Suspended) && !IsShown(x));
                     var acc = AccountManager.GetByEmail(S.ActiveAccountEmail);
                     t.Web.PostWebMessageAsJson(Store.J.Serialize(new
                     {
@@ -844,6 +864,7 @@ namespace MintLite
                 else if (cmd == "openBlocklist") { Blocker.EnsureUserFile(); OpenData("blocklist.txt", ""); }
                 else if (cmd == "reloadBlocker") { Blocker.Load(); SendSettingsToWeb(t.Web); t.Web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "toast", text = "再読み込み完了 (" + Blocker.Count + "件)" })); }
                 else if (HandlePluginMessage(t, cmd, msg)) { }
+                else if (HandleCatalogMessage(t, cmd, msg)) { }
                 else if (cmd == "openPluginsDir") { Plugins.EnsureDir(); Process.Start("explorer.exe", Store.PluginsDir); }
                 else if (cmd == "editPage") { string full = Path.Combine(Store.PagesDir, Path.GetFileName(Convert.ToString(msg["page"]))); if (File.Exists(full)) Process.Start("notepad.exe", "\"" + full + "\""); }
                 else if (cmd == "clearData") ClearBrowsingDataAsync(t.Web);
@@ -857,7 +878,7 @@ namespace MintLite
                 else if (cmd == "sleepTab")
                 {
                     int idx = Convert.ToInt32(msg["index"]);
-                    if (idx >= 0 && idx < tabs.Count && tabs[idx] != cur && tabs[idx].Ctl != null)
+                    if (idx >= 0 && idx < tabs.Count && !IsShown(tabs[idx]) && tabs[idx].Ctl != null)
                     {
                         DisposeWebView(tabs[idx]);
                         RefreshBar(); SendTasksToWeb(t.Web);
@@ -954,14 +975,15 @@ namespace MintLite
             int i = tabs.IndexOf(t);
             Emit("events.onTabRemoved", null, t);
             t.Closed = true;
+            var partner = EndSplitFor(t);
             tabs.Remove(t);
             OnTabHover(-1);
             content.Controls.Remove(t.Host);
             DisposeWebView(t);
             t.Host.Dispose();
             if (tabs.Count == 0) { cur = null; NewHome(); return; }
-            if (t == cur) Fire(SelectTabAsync(tabs[Math.Min(i, tabs.Count - 1)]));
-            else RefreshBar();
+            if (t == cur) Fire(SelectTabAsync(partner ?? tabs[Math.Min(i, tabs.Count - 1)]));
+            else { RefreshBar(); LayoutViews(); }
         }
 
         void Cycle(int d)
@@ -1020,7 +1042,7 @@ namespace MintLite
         void RecordHistory(string title, string url)
         {
             if (inPrivate || string.IsNullOrEmpty(url)) return;
-            if (url.StartsWith("about:", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase)) return;
+            if (url.StartsWith("about:", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase) || Plugins.PageId(url) != null) return;
             if (HIST.Count > 0 && HIST[0].Url == url) return;
             HIST.Insert(0, new HistoryItem { Title = title ?? url, Url = url, Time = DateTime.Now.ToString("MM/dd HH:mm") });
             if (HIST.Count > 500) HIST.RemoveRange(500, HIST.Count - 500);
@@ -1036,10 +1058,11 @@ namespace MintLite
         {
             bar.Ids = tabs.Select(x => x.Id).ToList();
             bar.Titles = tabs.Select(x => x.Title).ToList();
-            bar.Sleeping = tabs.Select(x => (x.Ctl == null || x.Suspended) && !x.Creating && x != cur).ToList();
+            bar.Sleeping = tabs.Select(x => (x.Ctl == null || x.Suspended) && !x.Creating && !IsShown(x)).ToList();
             bar.Pinned = tabs.Select(x => x.Pinned).ToList();
             bar.Audio = tabs.Select(x => { try { return x.Web == null || !x.Web.IsDocumentPlayingAudio ? (x.Web != null && x.Web.IsMuted ? 2 : 0) : (x.Web.IsMuted ? 2 : 1); } catch { return 0; } }).ToList();
             bar.Active = cur == null ? 0 : tabs.IndexOf(cur);
+            bar.Folded = FoldedLabels();
             bar.GroupColors = tabs.Select(x => string.IsNullOrEmpty(x.Group) ? Color.Empty : Color.FromArgb(x.GroupColor)).ToList();
             bar.Animate();
             NotifyTasks();
@@ -1058,6 +1081,8 @@ namespace MintLite
             if (url.Equals(BookmarksUrl, StringComparison.OrdinalIgnoreCase)) return "mint://bookmarks";
             if (url.Equals("https://mint.local/tasks.html", StringComparison.OrdinalIgnoreCase)) return "mint://tasks";
             if (url.Equals("https://mint.local/downloads.html", StringComparison.OrdinalIgnoreCase)) return "mint://downloads";
+            string pid = Plugins.PageId(url);
+            if (pid != null) return "mint://plugin/" + pid;
             return url;
         }
 
@@ -1273,8 +1298,8 @@ namespace MintLite
                     }
                     catch { }
                 }
-                S.Tabs = tabs.Where(t => !string.IsNullOrEmpty(t.Url) && !t.Url.StartsWith("about:"))
-                             .Select(t => new SessionTab { Url = t.Url, Title = t.Title, Pinned = t.Pinned, Group = t.Group, GroupColor = t.GroupColor }).ToList();
+                S.Tabs = SessionTabs();
+                SaveCurrentWorkspace();
                 S.Active = Math.Max(0, S.Tabs.FindIndex(x => cur != null && x.Url == cur.Url));
                 Store.Save("settings.json", S);
                 Store.Save("bookmarks.json", BM);

@@ -158,6 +158,8 @@ namespace MintLite
                     RefreshBar();
                 });
                 g.DropDownItems.Add("このタブを外す", null, (s, e) => SetGroup(t, "", 0));
+                if (foldedGroups.Contains(cur0)) g.DropDownItems.Add("グループを開く", null, (s, e) => { foldedGroups.Remove(cur0); RefreshBar(); });
+                else g.DropDownItems.Add("グループを折りたたむ", null, (s, e) => FoldGroup(cur0));
                 g.DropDownItems.Add("グループのタブをすべて閉じる", null, (s, e) => { foreach (var x in tabs.Where(x => x.Group == cur0).ToList()) CloseTab(x); });
             }
             m.Items.Add(g);

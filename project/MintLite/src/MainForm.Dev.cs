@@ -43,6 +43,7 @@ namespace MintLite
                     settings = p.IsApi ? m.settings : new PluginSetting[0],
                     values = p.IsApi ? PluginData.Settings(m.id, m.settings) : new Dictionary<string, object>(),
                     error = p.Error,
+                    hasPage = Plugins.PageUrl(p) != null,
                     matches = detail ? m.matches : null, js = detail ? m.js : null, css = detail ? m.css : null, background = detail ? m.background : null,
                     storageBytes = detail && p.IsApi ? PluginData.StorageBytes(m.id) : 0,
                     scriptBytes = (p.CombinedJs ?? "").Length + (p.BackgroundJs ?? "").Length + (p.CombinedCss ?? "").Length,

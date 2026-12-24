@@ -111,6 +111,11 @@ namespace MintLite
                 string calc;
                 Check("omnibox calculator", MainForm.TryCalculate("1+2*3", out calc) && calc == "7" && MainForm.TryCalculate("(2+3)^2/5", out calc) && calc == "5");
                 Check("omnibox calculator ignores dates and addresses", !MainForm.TryCalculate("2026-12-24", out calc) && !MainForm.TryCalculate("192.168.0.1", out calc) && !MainForm.TryCalculate("1+", out calc));
+                var qr = QrCode.Encode("https://e.jp/");
+                Check("qr code size and finder pattern", qr != null && qr.GetLength(0) == 21 && qr[0, 0] && !qr[1, 1] && qr[3, 3] && QrCode.Encode(new string('a', 3000)) == null);
+                Check("plugin page url", Plugins.PageId("https://page-stats.mintplugin.local/settings.html") == "page-stats" && Plugins.PageId("https://mint.local/settings.html") == null && Plugins.PageId("https://a.mintplugin.local.example.com/") == null);
+                var good = "[{\"id\":\"a\",\"files\":[{\"path\":\"manifest.json\",\"sha256\":\"" + new string('0', 64) + "\"}]}]";
+                Check("plugin catalog rejects unsafe paths", PluginCatalog.Parse(good).Count == 1 && PluginCatalog.Parse(good.Replace("manifest.json", "../manifest.json")).Count == 0);
                 Check("plugin id rejects path", !PluginData.IsValidId("../x") && !PluginData.IsValidId("a\\b") && !PluginData.IsValidId("..") && PluginData.IsValidId("my.plugin-1"));
                 var schema = new[] { new PluginSetting { key = "n", type = "number", @default = 5, min = 1, max = 10 } };
                 PluginData.SetSetting("selftest-a", schema, "n", 99);

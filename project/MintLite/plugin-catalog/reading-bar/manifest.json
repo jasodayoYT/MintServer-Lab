@@ -1,0 +1,12 @@
+{
+  "id": "reading-bar",
+  "name": "読了バー",
+  "version": "1.0.0",
+  "description": "ページの上に、どこまで読んだかを示す細い線を表示します。",
+  "apiVersion": 1,
+  "enabled": false,
+  "matches": ["*://*/*"],
+  "js": ["content.js"],
+  "css": ["style.css"],
+  "permissions": []
+}

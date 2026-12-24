@@ -96,7 +96,32 @@ background は必要な時だけ起き、30秒何もないと停止します。�
 `contextMenus` と `commands` の登録はブラウザを閉じると消えるので、スクリプトの先頭で毎回登録してください。
 
 ## まだない API
-ダウンロードの開始、ツールバーのボタン、開発者コンソールでのコード実行、独自HTMLの設定ページ。
+ダウンロードの開始、開発者コンソールでのコード実行。
+
+## 2.9.0 で追加
+### ツールバーボタン
+```json
+"action": { "title": "説明", "icon": "字" }
+```
+`icon` は2文字まで。ボタンは4個まで表示します。
+| API | 内容 |
+|---|---|
+| `action.onClicked(fn)` | 押された時。表示中のタブの content script か background が受け取ります。受け取り手がなければ設定画面を開きます |
+| `action.setBadge(text)` | ボタンの横の短い文字(4文字まで) |
+| `action.setTitle(text)` | マウスを乗せた時の説明 |
+| `action.openSettingsPage()` | 自分の設定画面を開く |
+
+### 独自の設定画面
+```json
+"settingsPage": "settings.html", "settingsScript": "settings.js"
+```
+- ID は半角の小文字・数字・`-` だけにしてください(ホスト名に使うため)。
+- 画面は `https://<ID>.mintplugin.local/` で開きます。
+- `mint` を使えるのは `settingsScript` だけです。HTML に `<script>` で書いたものからは使えません。
+- このページには、ほかのプラグインは入りません。
+
+### 配布一覧
+`project/MintLite/plugin-catalog/` に置き、`index.json` に各ファイルの SHA-256 を書きます。main に入ると設定 → プラグイン → 配布一覧に出ます。追加した直後は無効で、有効にする時に権限の許可を求めます。
 
 ## 2.3.1 からの移行
 従来のプラグインは変更なしで動きます。API を使う場合は `apiVersion` と `permissions` を足してください。
