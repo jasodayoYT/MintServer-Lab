@@ -242,7 +242,7 @@ def wait_done(since, timeout=60):
 
 def load_info(label, exe, **extra):
     """参考値: スクリプトの多いローカルページの表示にかかる時間(初回と2回目)。合否にしない。"""
-    first, second, mem = [], [], []
+    first, second, cross, mem = [], [], [], []
     for _ in range(3):
         reset_profile()
         path = os.path.join(DATA, "settings.json")
@@ -263,13 +263,17 @@ def load_info(label, exe, **extra):
             evaluate("/heavy", "location.href='/heavy?again';1")
             second.append(wait_done(t))
             time.sleep(3)
+            t = time.time()
+            evaluate("/heavy?again", "location.href='http://localhost:%d/heavy?cross';1" % HTTP)  # 別のサイトへの移動
+            cross.append(wait_done(t))
+            time.sleep(3)
             mem.append(memory(proc.pid)[1])
         except Exception as ex:
             print("INFO load %s not measured: %r" % (label, ex))
         finally:
             stop(proc)
     med = lambda v: statistics.median([x for x in v if x is not None]) if any(x is not None for x in v) else None
-    print("INFO load %s first=%ss second=%ss private=%sMB" % (label, med(first), med(second), med(mem)))
+    print("INFO load %s first=%ss second=%ss other-site=%ss private=%sMB" % (label, med(first), med(second), med(cross), med(mem)))
 
 
 def youtube_info(label, exe):
@@ -772,6 +776,7 @@ def main():
         failed = True
     for label, exe in builds:
         load_info(label, os.path.abspath(exe))
+    load_info(builds[-1][0] + " (FastLoad=off)", os.path.abspath(builds[-1][1]), FastLoad=False)
     load_info(builds[-1][0] + " (JsSizeFirst=on)", os.path.abspath(builds[-1][1]), JsSizeFirst=True, Ver=9)
     for label, exe in builds:
         youtube_info(label, os.path.abspath(exe))

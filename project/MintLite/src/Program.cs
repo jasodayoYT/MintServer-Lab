@@ -18,6 +18,16 @@ namespace MintLite
             if (args.Length > 0 && args[0].StartsWith("--selftest-", StringComparison.Ordinal))
                 return SelfTest.Run(args);
 
+            // 前回の起動で使ったコードを覚えておき、次の起動では別のCPUコアで先に準備する
+            try
+            {
+                string profile = Path.Combine(Store.Dir, "jit");
+                Directory.CreateDirectory(profile);
+                System.Runtime.ProfileOptimization.SetProfileRoot(profile);
+                System.Runtime.ProfileOptimization.StartProfile("startup.profile");
+            }
+            catch (Exception ex) { MintLite.Log.Error("jit-profile", ex); }
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }

@@ -108,11 +108,15 @@ namespace MintLite
             LoadUi();
             Anim.UserEnabled = S.Animations;
 
-            PageResources.EnsureAll();
             // 画面を組み立てている間に WebView2 の起動を進める(表示までの時間を縮める)
             envTask = CreateEnvironmentAsync();
-            Blocker.EnsureUserFile();
-            Blocker.Load();
+            // 内部ページの展開とブロックリストの読み込みは別のスレッドで行い、最初のページを開く前に待つ
+            prepTask = Task.Run(() =>
+            {
+                PageResources.EnsureAll();
+                Blocker.EnsureUserFile();
+                Blocker.Load();
+            });
             Plugins.Load();
             LoadPluginRules();
 
@@ -369,6 +373,7 @@ namespace MintLite
         }
 
         Task<CoreWebView2Environment> envTask;
+        Task prepTask;
 
         // 起動引数は自己テストからも確認できるようにまとめる。
         // JavaScript は実行速度優先、音声 MSE は Chromium の標準上限を使う。
@@ -385,7 +390,7 @@ namespace MintLite
                 " --disable-speech-api" +
                 " --autoplay-policy=document-user-activation-required" +
                 " --enable-features=UseEcoQoSForBackgroundProcess" +
-                " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate,msWebOOUI,msPdfOOUI" + (s.LightMode ? ",SpareRendererForSitePerProcess" : "");
+                " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate,msWebOOUI,msPdfOOUI" + (s.LightMode && !s.FastLoad ? ",SpareRendererForSitePerProcess" : "");
 
             // 明示的に設定された場合だけ、メモリ優先のJS最適化を使用する。
             if (s.LightMode && s.JsSizeFirst) args += " --js-flags=--optimize-for-size";
@@ -419,6 +424,7 @@ namespace MintLite
         {
             try
             {
+                await prepTask;
                 env = await envTask;
 
                 if (!inPrivate && S.Restore && S.Tabs.Count > 0)
@@ -540,12 +546,15 @@ namespace MintLite
                 try { c.DefaultBackgroundColor = theme.IsDark ? Color.FromArgb(32, 33, 36) : Color.White; } catch { }
                 w.SetVirtualHostNameToFolderMapping("mint.local", Store.PagesDir, CoreWebView2HostResourceAccessKind.Allow);
 
-                if (S.HoverPrefetch)
-                    await w.AddScriptToExecuteOnDocumentCreatedAsync(WebScripts.HoverPrefetchScript);
+                // まとめて登録して、最初のページを開くまでの往復の待ちを減らす(登録の順番は変わらない)
+                var scripts = new List<Task>();
+                if (S.HoverPrefetch || S.FastLoad)
+                    scripts.Add(w.AddScriptToExecuteOnDocumentCreatedAsync(WebScripts.HoverPrefetchScript));
                 if (!inPrivate && (S.SavePasswords || S.AutoFillPasswords))
-                    await w.AddScriptToExecuteOnDocumentCreatedAsync(PwScript.Script);
+                    scripts.Add(w.AddScriptToExecuteOnDocumentCreatedAsync(PwScript.Script));
                 if (S.MouseGestures)
-                    await w.AddScriptToExecuteOnDocumentCreatedAsync(WebScripts.GestureScript);
+                    scripts.Add(w.AddScriptToExecuteOnDocumentCreatedAsync(WebScripts.GestureScript));
+                await Task.WhenAll(scripts);
 
                 if (t.Closed || t.Web != w) return;
 
