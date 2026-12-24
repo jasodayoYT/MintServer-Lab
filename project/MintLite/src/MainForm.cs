@@ -107,8 +107,6 @@ namespace MintLite
             if (S.Ver < 10)
             {
                 S.Ver = 10;
-                // 2.9.0 の「表示の速さを優先」は効果を確認できなかったので標準をオフに戻す(2.8.1 と同じ動作になる)
-                S.FastLoad = false;
                 S.Home = Settings.MoveInternalUrl(S.Home);
                 S.NewTabUrl = Settings.MoveInternalUrl(S.NewTabUrl);
                 if (S.Tabs != null) foreach (var st in S.Tabs) st.Url = Settings.MoveInternalUrl(st.Url);
@@ -403,7 +401,7 @@ namespace MintLite
                 " --disable-speech-api" +
                 " --autoplay-policy=document-user-activation-required" +
                 " --enable-features=UseEcoQoSForBackgroundProcess" +
-                " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate,msWebOOUI,msPdfOOUI" + (s.LightMode && !s.FastLoad ? ",SpareRendererForSitePerProcess" : "");
+                " --disable-features=BackForwardCache,OptimizationHints,InterestFeedV2,Translate,msWebOOUI,msPdfOOUI" + (s.LightMode ? ",SpareRendererForSitePerProcess" : "");
 
             // 明示的に設定された場合だけ、メモリ優先のJS最適化を使用する。
             if (s.LightMode && s.JsSizeFirst) args += " --js-flags=--optimize-for-size";
@@ -565,7 +563,7 @@ namespace MintLite
 
                 // まとめて登録して、最初のページを開くまでの往復の待ちを減らす(登録の順番は変わらない)
                 var scripts = new List<Task>();
-                if (S.HoverPrefetch || S.FastLoad)
+                if (S.HoverPrefetch)
                     scripts.Add(w.AddScriptToExecuteOnDocumentCreatedAsync(WebScripts.HoverPrefetchScript));
                 if (!inPrivate && (S.SavePasswords || S.AutoFillPasswords))
                     scripts.Add(w.AddScriptToExecuteOnDocumentCreatedAsync(PwScript.Script));
@@ -606,7 +604,6 @@ namespace MintLite
                     t.Busy = true; t.Blocked = 0; t.Translated = false;
                     if (t == cur) UpdateProgress();
                     t.HostName = Blocker.ExtractHost(e.Uri);
-                    Fire(ApplyBlockAsync(t));
                     if (t == cur) { UpdateShield(); UpdateTransBtn(); reload.Text = "×"; reload.Glyph = "\uE711"; }
                     Emit("events.onNavigation", new { url = e.Uri }, t);
                 };
@@ -629,7 +626,6 @@ namespace MintLite
                     if (!Anim.Enabled && w.Source.StartsWith("https://mint.example/", StringComparison.OrdinalIgnoreCase))
                         Fire(w.ExecuteScriptAsync("document.documentElement.classList.add('noanim')"));
                     t.HostName = Blocker.ExtractHost(w.Source); // ダウンロードなどで移動しなかった場合に戻す
-                    Fire(ApplyBlockAsync(t));
                     if (t == cur) UpdateProgress();
                     if (t == cur) { reload.Text = "↻"; reload.Glyph = "\uE72C"; UpdateNav(); UpdateShield(); }
                     if (e.IsSuccess || e.HttpStatusCode >= 400) RecordHistory(t.Title, t.Url); // つながらなかったページは残さない
@@ -736,9 +732,7 @@ namespace MintLite
         {
             var w = t.Web;
             if (w == null) return;
-            // Spotify の再生(権利保護の通信)に手を加えないよう、Spotify のページでは通信の監視を外す
-            bool player = IsSpotifyProtectedHost(t.HostName);
-            bool extra = !player && pluginRules.Count > 0, filter = !player && (S.Block || pluginRules.Count > 0);
+            bool extra = pluginRules.Count > 0, filter = S.Block || extra;
             if (filter != t.Filtered)
             {
                 foreach (var ctx in BlockContexts)
@@ -762,7 +756,7 @@ namespace MintLite
             if (cosmetic && t.CosmeticId == null)
             {
                 t.CosmeticId = ""; // 登録中
-                string id = await w.AddScriptToExecuteOnDocumentCreatedAsync("if(location.hostname!=='mint.example'&&!/(^|\\.)spotify\\.com$/.test(location.hostname)){" + Blocker.CosmeticScript + "}");
+                string id = await w.AddScriptToExecuteOnDocumentCreatedAsync("if(location.hostname!=='mint.example'){" + Blocker.CosmeticScript + "}");
                 if (t.Web != w) return;
                 t.CosmeticId = id;
                 if (!(S.Block && S.CosmeticBlock)) { w.RemoveScriptToExecuteOnDocumentCreated(id); t.CosmeticId = null; }

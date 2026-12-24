@@ -271,7 +271,7 @@ namespace MintLite
 
         static readonly HashSet<string> SettingKeys = new HashSet<string>
         {
-            "ThemeMode","VerticalTabs","VerticalNarrow","ShowBookmarksBar","Search","NewTabMode","NewTabUrl","Home","Restore","HoverPrefetch","FastLoad","MouseGestures",
+            "ThemeMode","VerticalTabs","VerticalNarrow","ShowBookmarksBar","Search","NewTabMode","NewTabUrl","Home","Restore","HoverPrefetch","MouseGestures",
             "SuggestGoogle","Sleep","SuspendSeconds","SleepMinutes","RendererLimit","HardwareAccel","KeepMediaAlive","Block","CosmeticBlock",
             "StripTracking","TrackingLevel","SavePasswords","AutoFillPasswords","NeverSaveSites","CacheMb","MusicMode","MemoryKeeper","ClearOnExit","ClearWhitelist","AskDownload","DownloadDir","AutoTranslate","TranslateLang",
             "CheckUpdates","LightMode","MemoryTargetMb","VideoQuality","MaxLiveTabs","DevMode",
@@ -282,7 +282,6 @@ namespace MintLite
         {
             var warn = new List<string>();
             bool prevVert = S.VerticalTabs, prevNarrow = S.VerticalNarrow;
-            bool pFast = S.FastLoad;
             bool pLight = S.LightMode; int pCache = S.CacheMb; int pLimit = S.RendererLimit; bool pHw = S.HardwareAccel, pKeep = S.KeepMediaAlive; string pLang = S.TranslateLang;
             foreach (var kv in msg)
             {
@@ -330,7 +329,7 @@ namespace MintLite
             UpdateMusicMode();
             SchedulePower();
             EnforceTabLimit();
-            bool restart = pFast != S.FastLoad || pLight != S.LightMode || pCache != S.CacheMb || pLimit != S.RendererLimit || pHw != S.HardwareAccel || pKeep != S.KeepMediaAlive || pLang != S.TranslateLang;
+            bool restart = pLight != S.LightMode || pCache != S.CacheMb || pLimit != S.RendererLimit || pHw != S.HardwareAccel || pKeep != S.KeepMediaAlive || pLang != S.TranslateLang;
             try { if (t.Web != null) t.Web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "saved", warnings = warn, restart = restart, isDark = theme.IsDark })); } catch { }
         }
 

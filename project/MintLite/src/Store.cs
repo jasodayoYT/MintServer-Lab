@@ -43,7 +43,6 @@ namespace MintLite
         public string TrackingLevel = "balanced"; // "basic" | "balanced" | "strict"
         public bool SendDnt = false;
         public bool HoverPrefetch = false;
-        public bool FastLoad = false;         // 表示の速さを優先(予備の描画プロセス・リンクへの先行接続)
         public bool MouseGestures = true;
         public bool SuggestGoogle = true;
         public bool Sleep = true;

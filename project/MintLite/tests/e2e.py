@@ -804,7 +804,6 @@ def main():
         failed = True
     for label, exe in builds:
         load_info(label, os.path.abspath(exe))
-    load_info(builds[-1][0] + " (FastLoad=on)", os.path.abspath(builds[-1][1]), FastLoad=True, Ver=10)
     load_info(builds[-1][0] + " (JsSizeFirst=on)", os.path.abspath(builds[-1][1]), JsSizeFirst=True, Ver=9)
     for label, exe in builds:
         youtube_info(label, os.path.abspath(exe))
