@@ -120,7 +120,7 @@ namespace MintLite
             Plugins.Load();
             LoadPluginRules();
 
-            Text = inPrivate ? "MintLite (シークレット)" : "MintLite";
+            Text = inPrivate ? "Tsubame (シークレット)" : "Tsubame";
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             Size = new Size(1280, 820);
             MinimumSize = new Size(520, 340);
@@ -455,7 +455,7 @@ namespace MintLite
             }
             catch (Exception ex)
             {
-                MessageBox.Show("起動に失敗しました: " + ex.Message, "MintLite", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("起動に失敗しました: " + ex.Message, "Tsubame", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Close();
             }
         }
@@ -769,7 +769,7 @@ namespace MintLite
                 {
                     try
                     {
-                        bool allow = MessageBox.Show(this, origin + " が " + kind + " へのアクセスを求めています。許可しますか？", "MintLite サイト権限", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+                        bool allow = MessageBox.Show(this, origin + " が " + kind + " へのアクセスを求めています。許可しますか？", "Tsubame サイト権限", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
                         e.State = allow ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
                         PERMS.Add(new SitePermission { Origin = origin, Kind = kind, Allow = allow });
                         SavePerms();
@@ -1042,7 +1042,7 @@ namespace MintLite
             {
                 string st = await TranslateTabAsync(cur);
                 if (st == "empty" || st == "failed")
-                    MessageBox.Show(this, st == "empty" ? "翻訳できるテキストが見つかりませんでした。" : "翻訳に失敗しました。ネットワークを確認してもう一度試してください。", "MintLite");
+                    MessageBox.Show(this, st == "empty" ? "翻訳できるテキストが見つかりませんでした。" : "翻訳に失敗しました。ネットワークを確認してもう一度試してください。", "Tsubame");
                 UpdateTransBtn();
             }
             finally { transBtn.Enabled = true; }
@@ -1077,7 +1077,7 @@ namespace MintLite
             NotifyTasks();
             SchedulePower();
             UpdateProgress();
-            Text = (cur == null ? "" : cur.Title + " - ") + (inPrivate ? "MintLite (シークレット)" : "MintLite");
+            Text = (cur == null ? "" : cur.Title + " - ") + (inPrivate ? "Tsubame (シークレット)" : "Tsubame");
         }
 
         static string ToDisplayUrl(string url)
@@ -1139,7 +1139,7 @@ namespace MintLite
 
         async Task TestWebhookAsync(CoreWebView2 web)
         {
-            bool ok = await UpdateChecker.SendDiscordEmbedAsync(S.WebhookPlain, "MintLite Webhook テスト", "GitHub Releases 通知が正常に設定されました！", "https://github.com");
+            bool ok = await UpdateChecker.SendDiscordEmbedAsync(S.WebhookPlain, "Tsubame Webhook テスト", "GitHub Releases 通知が正常に設定されました！", "https://github.com");
             if (web != null)
                 web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "toast", text = ok ? "Discord にテスト送信しました" : "Webhook の送信に失敗しました" }));
         }
@@ -1192,7 +1192,7 @@ namespace MintLite
                 if (cur.Web != null) { cur.Url = u; cur.Web.Navigate(u); cur.Ctl.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); }
                 else { cur.Url = u; await EnsureAsync(cur); }
             }
-            catch (Exception ex) { MessageBox.Show(ex.Message, "MintLite"); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Tsubame"); }
             UpdateAddr(true);
         }
 
@@ -1269,15 +1269,15 @@ namespace MintLite
         {
             try
             {
-                if (web != null && MessageBox.Show("履歴・Cookie・キャッシュを消します。ログイン中のサイトからはログアウトされます。よろしいですか？", "MintLite", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                if (web != null && MessageBox.Show("履歴・Cookie・キャッシュを消します。ログイン中のサイトからはログアウトされます。よろしいですか？", "Tsubame", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                 {
                     await web.Profile.ClearBrowsingDataAsync();
                     HIST.Clear();
                     Store.Save("history.json", HIST);
-                    MessageBox.Show("消去しました。", "MintLite");
+                    MessageBox.Show("消去しました。", "Tsubame");
                 }
             }
-            catch (Exception ex) { MessageBox.Show(ex.Message, "MintLite"); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Tsubame"); }
         }
 
         static void OpenData(string name, string initial)

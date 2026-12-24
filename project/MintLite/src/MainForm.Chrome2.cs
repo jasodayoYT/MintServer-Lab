@@ -205,7 +205,7 @@ namespace MintLite
             cardTitle.Text = t.Title;
             string host = Blocker.ExtractHost(t.Url);
             string state = t == cur ? "" : t.Ctl == null ? "スリープ中" : t.Suspended ? "一時停止中" : "";
-            cardSub.Text = string.Join(" · ", new[] { host == "mint.local" ? "MintLite" : host, state, t.Group }.Where(x => !string.IsNullOrEmpty(x)));
+            cardSub.Text = string.Join(" · ", new[] { host == "mint.local" ? "Tsubame" : host, state, t.Group }.Where(x => !string.IsNullOrEmpty(x)));
             using (var p = Gfx.Round(new Rectangle(0, 0, card.Width, card.Height), 12)) card.Region = new Region(p);
             var r = bar.RectOf(tabs.IndexOf(t));
             var pt = PointToClient(bar.PointToScreen(bar.Vertical ? new Point(r.Right + 6, r.Top) : new Point(r.Left, r.Bottom + 4)));
@@ -272,7 +272,7 @@ namespace MintLite
                     File.WriteAllBytes(d.FileName, Convert.FromBase64String(Convert.ToString(data["data"])));
                     ShowToast(Convert.ToDouble(size["height"]) > 16000 ? "保存しました(長いので途中まで)" : "保存しました");
                 }
-                catch (Exception ex) { MessageBox.Show(this, "保存に失敗しました: " + ex.Message, "MintLite"); }
+                catch (Exception ex) { MessageBox.Show(this, "保存に失敗しました: " + ex.Message, "Tsubame"); }
             }
         }
 
@@ -290,7 +290,7 @@ namespace MintLite
                     File.WriteAllText(d.FileName, Convert.ToString(data["data"]), new UTF8Encoding(false));
                     ShowToast("ページを保存しました");
                 }
-                catch (Exception ex) { MessageBox.Show(this, "保存に失敗しました: " + ex.Message, "MintLite"); }
+                catch (Exception ex) { MessageBox.Show(this, "保存に失敗しました: " + ex.Message, "Tsubame"); }
             }
         }
 

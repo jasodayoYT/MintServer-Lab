@@ -60,7 +60,7 @@ namespace MintLite
 
         static bool VerifyPassword(IntPtr window, string message)
         {
-            var info = new CREDUI_INFO { cbSize = Marshal.SizeOf(typeof(CREDUI_INFO)), hwndParent = window, pszCaptionText = "MintLite", pszMessageText = message };
+            var info = new CREDUI_INFO { cbSize = Marshal.SizeOf(typeof(CREDUI_INFO)), hwndParent = window, pszCaptionText = "Tsubame", pszMessageText = message };
             int error = 0;
             for (int attempt = 0; attempt < 3; attempt++)
             {

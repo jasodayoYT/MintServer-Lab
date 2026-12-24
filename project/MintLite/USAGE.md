@@ -1,4 +1,6 @@
-# MintLite 2.9.0 の使い方
+# Tsubame 2.9.0 の使い方
+
+2.9.0 で名前が MintLite から Tsubame に変わりました。ファイル名(`MintLite.exe`)とデータの保存先はそのままです。
 
 ## 入れ方
 `app/MintLite/` フォルダごと好きな場所に置き、`MintLite.exe` を起動します(.NET のインストールは不要。WebView2 が必要で、Windows 11 には標準で入っています)。

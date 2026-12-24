@@ -189,7 +189,7 @@ namespace MintLite
                     {
                         if (d.ShowDialog(f) != DialogResult.OK) return;
                         try { using (var b = full()) b.Save(d.FileName, ImageFormat.Png); save.Text = "保存しました"; }
-                        catch (Exception ex) { MessageBox.Show(f, "保存に失敗しました: " + ex.Message, "MintLite"); }
+                        catch (Exception ex) { MessageBox.Show(f, "保存に失敗しました: " + ex.Message, "Tsubame"); }
                     }
                 };
 

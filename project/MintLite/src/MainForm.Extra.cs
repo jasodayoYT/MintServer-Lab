@@ -518,7 +518,7 @@ namespace MintLite
             string webhook = S.WebhookPlain;
             if (!string.IsNullOrWhiteSpace(webhook) && S.LastNotifiedTag != r.Tag)
             {
-                bool sent = await UpdateChecker.SendDiscordEmbedAsync(webhook, "MintLite 新しいリリース: v" + r.Version, r.Body, r.Url);
+                bool sent = await UpdateChecker.SendDiscordEmbedAsync(webhook, "Tsubame 新しいリリース: v" + r.Version, r.Body, r.Url);
                 if (sent) S.LastNotifiedTag = r.Tag;
                 if (manual) ToastTo(web, sent ? "Discord に新バージョンを通知しました" : "Discord への通知に失敗しました");
             }
@@ -527,7 +527,7 @@ namespace MintLite
             S.LastPromptedTag = r.Tag;
             if (!installNow)
             {
-                var dr = MessageBox.Show(this, "新しいバージョン v" + r.Version + " があります(現在 v" + UpdateChecker.CurrentVersion + ")。\n\n今すぐ更新しますか？\n(ダウンロード → SHA-256検証 → 自動で入れ替えて再起動します)", "MintLite アップデート", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                var dr = MessageBox.Show(this, "新しいバージョン v" + r.Version + " があります(現在 v" + UpdateChecker.CurrentVersion + ")。\n\n今すぐ更新しますか？\n(ダウンロード → SHA-256検証 → 自動で入れ替えて再起動します)", "Tsubame アップデート", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
                 if (dr != DialogResult.Yes) return;
             }
             await ApplyUpdateAsync(r, web);
@@ -543,7 +543,7 @@ namespace MintLite
                 string dir = Updater.Extract(zip);
                 if (!Updater.CanWriteAppDir())
                 {
-                    MessageBox.Show(this, "インストール先に書き込めないため自動更新できません。\nダウンロードページを開きます: " + r.Url + "\n(ダウンロードしたZIPは " + zip + " にあります)", "MintLite", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(this, "インストール先に書き込めないため自動更新できません。\nダウンロードページを開きます: " + r.Url + "\n(ダウンロードしたZIPは " + zip + " にあります)", "Tsubame", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     if (!string.IsNullOrEmpty(r.Url)) Go(r.Url);
                     return;
                 }
@@ -553,7 +553,7 @@ namespace MintLite
             catch (Exception ex)
             {
                 Text = oldTitle;
-                MessageBox.Show(this, "更新に失敗しました: " + ex.Message, "MintLite", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, "更新に失敗しました: " + ex.Message, "Tsubame", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
@@ -718,7 +718,7 @@ namespace MintLite
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 try { await cur.Web.PrintToPdfAsync(d.FileName); }
-                catch (Exception ex) { MessageBox.Show(this, "PDFの保存に失敗しました: " + ex.Message, "MintLite"); }
+                catch (Exception ex) { MessageBox.Show(this, "PDFの保存に失敗しました: " + ex.Message, "Tsubame"); }
             }
         }
 
@@ -729,7 +729,7 @@ namespace MintLite
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 try { using (var fs = File.Create(d.FileName)) await cur.Web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs); }
-                catch (Exception ex) { MessageBox.Show(this, "保存に失敗しました: " + ex.Message, "MintLite"); }
+                catch (Exception ex) { MessageBox.Show(this, "保存に失敗しました: " + ex.Message, "Tsubame"); }
             }
         }
 

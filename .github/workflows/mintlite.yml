@@ -127,7 +127,7 @@ jobs:
         run: |
           gh release view "mintlite-v$env:VER" *> $null
           if ($LASTEXITCODE -eq 0) { Write-Host "release mintlite-v$env:VER already exists; not overwriting"; "RELEASE_SKIPPED=1" | Out-File -Append -Encoding ascii $env:GITHUB_ENV; exit 0 }
-          gh release create "mintlite-v$env:VER" "MintLite-$env:VER.zip" "MintLite-$env:VER.zip.sha256" --title "MintLite $env:VER" --notes-file CHANGELOG.md --target ${{ github.sha }}
+          gh release create "mintlite-v$env:VER" "Tsubame-$env:VER.zip" "MintLite-$env:VER.zip.sha256" --title "MintLite $env:VER" --notes-file CHANGELOG.md --target ${{ github.sha }}
           if ($LASTEXITCODE -ne 0) { throw 'release create failed' }
 
       - name: Self-test (GitHub release check, download, SHA-256, extract)
@@ -146,7 +146,7 @@ jobs:
         shell: pwsh
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          MINTLITE_TITLE: 'MintLite の新しいバージョンをリリースしました'
+          MINTLITE_TITLE: 'Tsubame の新しいバージョンをリリースしました'
           MINTLITE_BODY: 'GitHub Releases の自動更新テストを通過しました(ダウンロード→SHA-256検証→展開)。設定の「アップデートを確認」から更新できます。'
           MINTLITE_URL: 'https://github.com/jasodayoYT/MintServer-Lab/releases'
         run: |

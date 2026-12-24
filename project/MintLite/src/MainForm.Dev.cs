@@ -112,7 +112,7 @@ namespace MintLite
                 if (r == DialogResult.Yes) PluginData.DeleteData(p.Manifest.id);
                 PluginData.Revoke(p.Manifest.id);
             }
-            catch (Exception ex) { Log.Error("plugin-remove", ex); MessageBox.Show(this, "削除できませんでした", "MintLite"); }
+            catch (Exception ex) { Log.Error("plugin-remove", ex); MessageBox.Show(this, "削除できませんでした", "Tsubame"); }
             Plugins.Load();
             PluginsChanged();
         }

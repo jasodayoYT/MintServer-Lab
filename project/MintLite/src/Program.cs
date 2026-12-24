@@ -33,12 +33,12 @@ namespace MintLite
             try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }
             catch (Exception ex) when (!(ex is WebView2RuntimeNotFoundException))
             {
-                MessageBox.Show("WebView2 の読み込みに失敗しました(ランタイムは見つかっている可能性があります)。\n\n" + ex.GetType().Name + ": " + ex.Message, "MintLite", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("WebView2 の読み込みに失敗しました(ランタイムは見つかっている可能性があります)。\n\n" + ex.GetType().Name + ": " + ex.Message, "Tsubame", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
             catch
             {
-                if (MessageBox.Show("WebView2 ランタイムが見つかりません。\n配布ページを開きますか？\n(Windows 11 には最初から入っています)", "MintLite", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                if (MessageBox.Show("WebView2 ランタイムが見つかりません。\n配布ページを開きますか？\n(Windows 11 には最初から入っています)", "Tsubame", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
                     Process.Start("https://developer.microsoft.com/microsoft-edge/webview2/");
                 return 1;
             }
@@ -227,7 +227,7 @@ namespace MintLite
             else if (mode == "--selftest-discord")
             {
                 string hook = Environment.GetEnvironmentVariable("DISCORD_WEBHOOK_URL");
-                string title = Environment.GetEnvironmentVariable("MINTLITE_TITLE") ?? "MintLite リリース通知テスト";
+                string title = Environment.GetEnvironmentVariable("MINTLITE_TITLE") ?? "Tsubame リリース通知テスト";
                 string body = Environment.GetEnvironmentVariable("MINTLITE_BODY") ?? "GitHub Actions からの送信テストです。";
                 string link = Environment.GetEnvironmentVariable("MINTLITE_URL") ?? "https://github.com/" + repo;
                 if (string.IsNullOrWhiteSpace(hook)) { Check("discord webhook provided", false, "DISCORD_WEBHOOK_URL が空です"); return; }

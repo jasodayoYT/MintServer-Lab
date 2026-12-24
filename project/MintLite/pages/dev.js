@@ -29,7 +29,7 @@
       return[sec('概要',[
         row('アプリ','v'+D.app+' · プラグインAPI v'+D.api),
         row('プラグイン','インストール '+p.length+' · 有効 '+n(function(x){return x.enabled})+' · 無効 '+n(function(x){return!x.enabled})+' · 未許可 '+n(function(x){return x.needsApproval})+' · エラー '+n(function(x){return x.error||x.errors})),
-        row('メモリ(MintLite全体)','ワーキングセット '+D.memMb+' MB · プライベート '+D.privateMb+' MB · プロセス '+D.processes),
+        row('メモリ(Tsubame全体)','ワーキングセット '+D.memMb+' MB · プライベート '+D.privateMb+' MB · プロセス '+D.processes),
         row('プラグインごとのCPU・メモリ','WebView2 は分けて測れないため表示しません')]),
         sec('最近のエラー',D.logs.filter(function(l){return l.level==='ERROR'}).slice(0,5).map(logRow)),
         sec('アラーム',D.alarms.map(function(a){return row(a.plugin+' / '+a.name,'次回 '+a.at)})),

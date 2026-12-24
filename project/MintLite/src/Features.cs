@@ -352,7 +352,7 @@ namespace MintLite
                 if (desc.Length > 1000) desc = desc.Substring(0, 1000) + "...";
                 var payload = new
                 {
-                    username = "MintLite",
+                    username = "Tsubame",
                     embeds = new[]
                     {
                         new
@@ -361,7 +361,7 @@ namespace MintLite
                             description = desc,
                             url = string.IsNullOrEmpty(url) ? null : url,
                             color = 1730797,
-                            footer = new { text = "MintLite リリース通知" },
+                            footer = new { text = "Tsubame リリース通知" },
                             timestamp = DateTime.UtcNow.ToString("o")
                         }
                     }
@@ -381,7 +381,7 @@ namespace MintLite
 
         public static async Task<string> DownloadAsync(ReleaseInfo r, Action<int> progress)
         {
-            if (r == null || string.IsNullOrEmpty(r.AssetUrl)) throw new Exception("このリリースにはMintLiteのZIPがありません");
+            if (r == null || string.IsNullOrEmpty(r.AssetUrl)) throw new Exception("このリリースにはTsubameのZIPがありません");
             if (string.IsNullOrEmpty(r.ShaUrl)) throw new Exception("SHA-256ファイル(" + r.AssetName + ".sha256)がないため、安全に更新できません");
             bool useApi = !string.IsNullOrEmpty(UpdateChecker.Token) && !string.IsNullOrEmpty(r.AssetApiUrl);
             string shaUrl = useApi && !string.IsNullOrEmpty(r.ShaApiUrl) ? r.ShaApiUrl : r.ShaUrl;

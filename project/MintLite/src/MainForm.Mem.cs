@@ -439,7 +439,7 @@ namespace MintLite
 
         void ChooseFolder(CoreWebView2 web, string kind)
         {
-            string title = kind == "data" ? "MintLite のデータの保存先(この中に MintLite フォルダを作ります)" : "ダウンロードの保存先を選んでください";
+            string title = kind == "data" ? "Tsubame のデータの保存先(この中に MintLite フォルダを作ります)" : "ダウンロードの保存先を選んでください";
             using (var d = new FolderBrowserDialog { Description = title, ShowNewFolderButton = true })
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
@@ -463,7 +463,7 @@ namespace MintLite
             {
                 Directory.CreateDirectory(Store.DefaultDir);
                 File.WriteAllText(Path.Combine(Store.DefaultDir, "move-to.txt"), target);
-                var dr = MessageBox.Show(this, "保存先を次の場所に変更します。\n\n" + target + "\n\nいま再起動して移動しますか？\n(キャッシュは移さず、新しい場所で作り直します)", "MintLite", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                var dr = MessageBox.Show(this, "保存先を次の場所に変更します。\n\n" + target + "\n\nいま再起動して移動しますか？\n(キャッシュは移さず、新しい場所で作り直します)", "Tsubame", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 if (dr == DialogResult.Yes)
                 {
                     string exe = Application.ExecutablePath;
@@ -472,7 +472,7 @@ namespace MintLite
                 }
                 else ToastTo(web, "次に起動したときに移動します");
             }
-            catch (Exception ex) { MessageBox.Show(this, "設定できませんでした: " + ex.Message, "MintLite"); }
+            catch (Exception ex) { MessageBox.Show(this, "設定できませんでした: " + ex.Message, "Tsubame"); }
         }
 
         async Task SendStorageInfoAsync(CoreWebView2 web)

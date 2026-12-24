@@ -132,7 +132,7 @@ rakuten-marketing.com linkshare.com accesstrade.net a8.net valuecommerce.com afb
                 string p = Path.Combine(Store.Dir, "blocklist.txt");
                 if (!File.Exists(p))
                     File.WriteAllText(p,
-                        "# MintLite ブロックリスト (ABP簡易構文・hosts形式対応)\r\n" +
+                        "# Tsubame ブロックリスト (ABP簡易構文・hosts形式対応)\r\n" +
                         "# 例: example-ads.com / 0.0.0.0 example-ads.com / ||ads.example.com^ / /ad-banner/\r\n" +
                         "# 例外(許可): @@||safe-site.com^\r\n", Encoding.UTF8);
             }

@@ -327,7 +327,7 @@ def windows_of(pid):
         user32.GetWindowThreadProcessId(h, ctypes.byref(p))
         buf = ctypes.create_unicode_buffer(300)
         user32.GetWindowTextW(h, buf, 300)
-        if p.value == pid and user32.IsWindowVisible(h) and "MintLite" in buf.value:
+        if p.value == pid and user32.IsWindowVisible(h) and any(n in buf.value for n in ("Tsubame", "MintLite")):
             found.append(h)
         return True
 

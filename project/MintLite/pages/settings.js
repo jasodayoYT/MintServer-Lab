@@ -32,11 +32,11 @@
           set('背景の暗さ','文字が読みにくいときは大きくします',num('BackgroundDim',0,80,'%'))]),
         sec('フォント',[set('丸ゴシック(Zen Maru Gothic)','ブラウザ画面と内部ページで使用しています(SIL OFL)',null)])]}],
     ['newtab','新しいタブ',function(){
-      var mode=sel('NewTabMode',[['mint','MintLite 新しいタブ(天気・タスク・メモ)'],['custom','指定したURL'],['blank','空白ページ']],function(){render()});
+      var mode=sel('NewTabMode',[['mint','Tsubame 新しいタブ(天気・タスク・メモ)'],['custom','指定したURL'],['blank','空白ページ']],function(){render()});
       var url=el('input',{type:'text',class:'wide',placeholder:S.defaults?S.defaults.newTab:''}),hint=el('div',{class:'hint'});
       url.value=S.NewTabUrl||'';
       function valid(u){try{var x=new URL(u);return x.protocol==='http:'||x.protocol==='https:'}catch(e){return false}}
-      url.addEventListener('change',function(){var v=url.value.trim();if(!v){url.classList.remove('bad');hint.textContent='空欄は使えません。MintLite標準を使います。';hint.className='hint';url.value=defs.newTab;save('NewTabUrl',defs.newTab);return}if(!valid(v)){url.classList.add('bad');hint.textContent='http:// または https:// で始まるURLを入力してください(保存していません)';hint.className='hint err';return}url.classList.remove('bad');hint.textContent='';save('NewTabUrl',v)});
+      url.addEventListener('change',function(){var v=url.value.trim();if(!v){url.classList.remove('bad');hint.textContent='空欄は使えません。Tsubame標準を使います。';hint.className='hint';url.value=defs.newTab;save('NewTabUrl',defs.newTab);return}if(!valid(v)){url.classList.add('bad');hint.textContent='http:// または https:// で始まるURLを入力してください(保存していません)';hint.className='hint err';return}url.classList.remove('bad');hint.textContent='';save('NewTabUrl',v)});
       var rows=[set('新しいタブに表示する内容',null,mode)];
       if(S.NewTabMode==='custom')rows.push(set('指定URL','空欄にするとエラーの原因になるため、標準に戻ります',[url,hint],true));
       return[sec(null,rows),sec('ヒント',[set('カスタマイズ','新しいタブの右上「カスタマイズ」で、天気・ミニタスク・メモ・クイックアクセスの表示を切り替えられます',null)])]}],
@@ -59,7 +59,7 @@
       return[sec(null,[r1,r2]),
         sec('候補',[set('Googleの検索候補を表示','入力中に検索語の候補を取得します(入力した文字がGoogleに送られます)',sw('SuggestGoogle'))]),
         sec('キーワード',[set('アドレスバーのキーワード','「yt 猫」「w 東京」「gh mint」「map 駅」「img 猫」「tr hello」のように、先頭の語で検索先を切り替えられます',null)]),
-        sec('初期化',[set('検索と新しいタブを初期値に戻す','Google検索 / MintLite新しいタブに戻します',btn('初期値に戻す','resetSearch'))])]}],
+        sec('初期化',[set('検索と新しいタブを初期値に戻す','Google検索 / Tsubame新しいタブに戻します',btn('初期値に戻す','resetSearch'))])]}],
     ['privacy','プライバシー',function(){
       var perms=(info.permissions||[]);
       var plist=perms.length?perms.map(function(p){return el('div',{class:'set'},[el('div',{class:'lb',text:p.Origin+' ('+p.Kind+')'}),el('span',{class:'badge',text:p.Allow?'許可':'ブロック'})])}):[el('div',{class:'set'},[el('div',{class:'lb muted',text:'保存されたサイト権限はありません'})])];
@@ -141,7 +141,7 @@
     ['advanced','詳細設定',function(){return[
       sec('内部ページ',[set('ページのソースを編集','更新時は編集内容が .bak として残ります',[btn('newtab.html','editPage',{page:'newtab.html'}),btn('settings.html','editPage',{page:'settings.html'}),btn('mint.css','editPage',{page:'mint.css'})])]),
       sec('リセット',[set('検索と新しいタブを初期化',null,btn('初期値に戻す','resetSearch'))])]}],
-    ['about','MintLite について',function(){return[
+    ['about','Tsubame について',function(){return[
       sec(null,[set('バージョン','v'+(info.version||'?'),null),set('エンジン','Microsoft Edge WebView2(Chromium)',null),set('データの保存先','%AppData%\\MintLite',null),set('フォント','Zen Maru Gothic (SIL Open Font License 1.1)',null)])]}]
   ];
 

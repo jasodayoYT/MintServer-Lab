@@ -1,4 +1,6 @@
-# MintLite 2.9.0
+# Tsubame 2.9.0
+
+旧名 MintLite です。自動更新が切れないように、`MintLite.exe`・ZIP名・データの保存先の名前は変えていません。
 
 プラグインの作り方: [docs/PLUGIN_API.md](docs/PLUGIN_API.md)
 

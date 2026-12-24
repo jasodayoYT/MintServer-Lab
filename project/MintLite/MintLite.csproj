@@ -7,6 +7,9 @@
     <Nullable>disable</Nullable>
     <AssemblyName>MintLite</AssemblyName>
     <RootNamespace>MintLite</RootNamespace>
+    <!-- 表示名。exe名・データの保存先は自動更新のため MintLite のまま -->
+    <AssemblyTitle>Tsubame</AssemblyTitle>
+    <Product>Tsubame</Product>
     <Version>2.9.0</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>

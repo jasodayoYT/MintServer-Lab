@@ -491,7 +491,7 @@ namespace MintLite
             while (notifyHistory.Count > 50) notifyHistory.RemoveLast();
             if (trayIcon == null)
             {
-                trayIcon = new NotifyIcon { Icon = Icon ?? SystemIcons.Information, Text = "MintLite" };
+                trayIcon = new NotifyIcon { Icon = Icon ?? SystemIcons.Information, Text = "Tsubame" };
                 trayIcon.BalloonTipClosed += (s, e) => HideTray();
                 trayIcon.BalloonTipClicked += (s, e) =>
                 {
