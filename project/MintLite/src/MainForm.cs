@@ -657,12 +657,14 @@ namespace MintLite
                 w.HistoryChanged += (s, e) => { if (t == cur) UpdateNav(); };
                 w.NewWindowRequested += async (s, e) =>
                 {
-                    if (!e.IsUserInitiated) { e.Handled = true; return; } // 操作していないのに開く画面は出さない
-                    // ログインの画面は window.opener が、フォームの送信は本文が必要なので、新しいタブをそのまま渡す
+                    bool popup = e.WindowFeatures.HasSize || e.WindowFeatures.HasPosition || string.IsNullOrEmpty(e.Uri) || e.Uri == "about:blank";
+                    if (!popup) { e.Handled = true; var nt0 = AddTab(e.Uri, null, true); Fire(SelectTabAsync(nt0)); return; }
+                    if (!e.IsUserInitiated) { e.Handled = true; return; }
+                    // ログイン用のポップアップは window.opener が必要なので、同じ環境の新しいタブをそのまま渡す
                     var def = e.GetDeferral();
                     try
                     {
-                        var nt = AddTab("", "新しいタブ", true);
+                        var nt = AddTab("", "新しいウィンドウ", true);
                         nt.NoNav = true;
                         await SelectTabAsync(nt);
                         if (nt.Web != null) e.NewWindow = nt.Web;
