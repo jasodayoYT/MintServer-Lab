@@ -236,5 +236,7 @@
   norm();render();
   if(ui.weather&&ui.weather.mode==='gps'&&ui.show.weather)setTimeout(function(){useGps(function(){})},800);
   mint.send('getUi');mint.send('getNewTabData');
+  // ほかのタブで書いたメモやタスクを取り込んでから編集する
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)mint.send('getUi')});
   setTimeout(function(){q.focus()},50);
 })();

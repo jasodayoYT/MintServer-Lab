@@ -18,9 +18,9 @@ namespace MintLite
     public class Settings
     {
         public const string DefaultSearch = "https://www.google.com/search?q={0}";
-        public const string DefaultNewTab = "https://mint.local/newtab.html";
+        public const string DefaultNewTab = "https://mint.example/newtab.html";
 
-        public int Ver = 9;
+        public int Ver = 10;
         public string Search = DefaultSearch;
         public string Home = DefaultNewTab;
         public string NewTabMode = "mint"; // "mint" | "custom" | "blank"
@@ -43,7 +43,7 @@ namespace MintLite
         public string TrackingLevel = "balanced"; // "basic" | "balanced" | "strict"
         public bool SendDnt = false;
         public bool HoverPrefetch = false;
-        public bool FastLoad = true;          // 表示の速さを優先(予備の描画プロセス・リンクへの先行接続)
+        public bool FastLoad = false;         // 表示の速さを優先(予備の描画プロセス・リンクへの先行接続)
         public bool MouseGestures = true;
         public bool SuggestGoogle = true;
         public bool Sleep = true;
@@ -88,10 +88,17 @@ namespace MintLite
         /// 壊れた値を直す。検索URLが空・{0}なし・http(s)でない、カスタム新しいタブURLが空のときだけ初期値に戻す
         /// (他の設定は触らない)。「値が有効な範囲にありません」の再発防止。
         /// </summary>
+        /// <summary>2.9.0 までの内部ページのホスト名(.local)を今の名前に直す</summary>
+        public static string MoveInternalUrl(string url)
+        {
+            const string old = "https://mint." + "local/";
+            return url != null && url.StartsWith(old, StringComparison.OrdinalIgnoreCase) ? "https://mint.example/" + url.Substring(old.Length) : url;
+        }
+
         public bool Repair()
         {
             bool changed = false;
-            if (!IsValidSearch(Search) || Search.IndexOf("mint.local", StringComparison.OrdinalIgnoreCase) >= 0) { Search = DefaultSearch; changed = true; }
+            if (!IsValidSearch(Search) || Search.IndexOf("mint.example", StringComparison.OrdinalIgnoreCase) >= 0) { Search = DefaultSearch; changed = true; }
             if (!IsValidPageUrl(NewTabUrl)) { NewTabUrl = DefaultNewTab; changed = true; }
             if (!IsValidPageUrl(Home)) { Home = DefaultNewTab; changed = true; }
             if (string.IsNullOrEmpty(NewTabMode) || (NewTabMode != "mint" && NewTabMode != "custom" && NewTabMode != "blank")) { NewTabMode = "mint"; changed = true; }
@@ -237,7 +244,11 @@ namespace MintLite
                     if (o != null) return o;
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Log.Error("load " + name, ex);
+                try { File.Copy(Path.Combine(Dir, name), Path.Combine(Dir, name + ".broken-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"))); } catch { }
+            }
             return new T();
         }
 

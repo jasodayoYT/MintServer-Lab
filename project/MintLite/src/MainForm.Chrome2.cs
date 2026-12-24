@@ -205,7 +205,7 @@ namespace MintLite
             cardTitle.Text = t.Title;
             string host = Blocker.ExtractHost(t.Url);
             string state = t == cur ? "" : t.Ctl == null ? "スリープ中" : t.Suspended ? "一時停止中" : "";
-            cardSub.Text = string.Join(" · ", new[] { host == "mint.local" ? "Tsubame" : host, state, t.Group }.Where(x => !string.IsNullOrEmpty(x)));
+            cardSub.Text = string.Join(" · ", new[] { host == "mint.example" ? "Tsubame" : host, state, t.Group }.Where(x => !string.IsNullOrEmpty(x)));
             using (var p = Gfx.Round(new Rectangle(0, 0, card.Width, card.Height), 12)) card.Region = new Region(p);
             var r = bar.RectOf(tabs.IndexOf(t));
             var pt = PointToClient(bar.PointToScreen(bar.Vertical ? new Point(r.Right + 6, r.Top) : new Point(r.Left, r.Bottom + 4)));
@@ -514,7 +514,7 @@ namespace MintLite
             var message = new { cmd = "background", name = BackgroundName(), dim = S.BackgroundDim };
             Post(web, message);
             foreach (var t in tabs)
-                if (t.Web != null && t.Web != web && !t.Suspended && t.Url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase)) Post(t.Web, message);
+                if (t.Web != null && t.Web != web && !t.Suspended && t.Url.StartsWith("https://mint.example/", StringComparison.OrdinalIgnoreCase)) Post(t.Web, message);
         }
     }
 }

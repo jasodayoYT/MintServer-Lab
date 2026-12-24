@@ -116,7 +116,7 @@ background は必要な時だけ起き、30秒何もないと停止します。�
 "settingsPage": "settings.html", "settingsScript": "settings.js"
 ```
 - ID は半角の小文字・数字・`-` だけにしてください(ホスト名に使うため)。
-- 画面は `https://<ID>.mintplugin.local/` で開きます。
+- 画面は `https://<ID>.mintplugin.example/` で開きます。
 - `mint` を使えるのは `settingsScript` だけです。HTML に `<script>` で書いたものからは使えません。
 - このページには、ほかのプラグインは入りません。
 

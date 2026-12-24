@@ -461,6 +461,22 @@ namespace MintLite
             catch { return false; }
         }
 
+        /// <summary>同じ場所の Tsubame がほかにも動いている(ファイルを入れ替えられない)</summary>
+        public static bool OtherInstanceRunning()
+        {
+            using (var self = System.Diagnostics.Process.GetCurrentProcess())
+                foreach (var p in System.Diagnostics.Process.GetProcessesByName(self.ProcessName))
+                    using (p)
+                    {
+                        try
+                        {
+                            if (p.Id != self.Id && string.Equals(p.MainModule.FileName, self.MainModule.FileName, StringComparison.OrdinalIgnoreCase)) return true;
+                        }
+                        catch { } // 調べられないプロセス(別のユーザーなど)は対象外
+                    }
+            return false;
+        }
+
         /// <summary>終了後に上書きして再起動するバッチを起動する。呼び出し側でアプリを終了すること。</summary>
         public static void StartApply(string srcDir)
         {
@@ -498,7 +514,7 @@ namespace MintLite
     static class WebScripts
     {
         public const string HoverPrefetchScript = @"(function(){
-if(window.__mintPrefetch||location.hostname==='mint.local')return;window.__mintPrefetch=1;
+if(window.__mintPrefetch||location.hostname==='mint.example')return;window.__mintPrefetch=1;
 var seen=new Set(),tm=null;
 document.addEventListener('mouseover',function(e){
   var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;
@@ -517,7 +533,7 @@ document.addEventListener('mouseover',function(e){
 })();";
 
         public const string GestureScript = @"(function(){
-if(window.__mintGest||location.hostname==='mint.local')return;window.__mintGest=1;
+if(window.__mintGest||location.hostname==='mint.example')return;window.__mintGest=1;
 var sx=0,sy=0,dn=false,path='',blk=false;
 document.addEventListener('mousedown',function(e){
   if(e.button===2){sx=e.clientX;sy=e.clientY;dn=true;path='';blk=false;}

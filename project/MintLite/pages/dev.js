@@ -47,7 +47,7 @@
         row('読み込み状態',(p.error||'正常')+' · 実行中のワールド '+p.contexts+' · スクリプト '+mint.bytes(p.scriptBytes)+' · 保存データ '+mint.bytes(p.storageBytes)+' · エラー '+p.errors),
         row('有効',null,el('label',{class:'switch'},[cb,el('span')])),
         row('操作',null,[btn('再読み込み',function(){send('reloadPlugins');setTimeout(load,300)}),btn('検査',function(){send('devValidate',{id:p.id})}),btn('バックアップ',function(){send('devBackup',{id:p.id})}),btn('復元',function(){send('devRestore',{id:p.id})})]),
-        row('設定画面',null,btn('開く',function(){send('navigate',{query:'https://mint.local/settings.html#plugins'})}))]));
+        row('設定画面',null,btn('開く',function(){send('navigate',{query:'https://mint.example/settings.html#plugins'})}))]));
       if(results[p.id])out.push(sec('検査結果',results[p.id].map(function(r){return row((r.ok?'OK  ':'NG  ')+r.name,r.fix)})));
       out.push(sec('エラー履歴',D.logs.filter(function(l){return l.plugin===p.id&&l.level!=='INFO'}).map(logRow)));
       return out;

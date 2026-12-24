@@ -220,10 +220,10 @@ def window_checks(exe):
     user32.ShowWindow(h, 3)
     time.sleep(2)
     screenshot("maximized")
-    open_tab("/p?n=1", "https://mint.local/settings.html#perf")
+    open_tab("/p?n=1", "https://mint.example/settings.html#perf")
     time.sleep(3)
     screenshot("settings")
-    open_tab("settings.html#perf", "https://mint.local/newtab.html")
+    open_tab("settings.html#perf", "https://mint.example/newtab.html")
     time.sleep(4)
     screenshot("newtab")
     stop(proc)
@@ -241,6 +241,7 @@ def wait_done(since, timeout=60):
 
 
 def load_info(label, exe, **extra):
+    newtab = []
     """参考値: スクリプトの多いローカルページの表示にかかる時間(初回と2回目)。合否にしない。"""
     first, second, cross, mem = [], [], [], []
     for _ in range(3):
@@ -268,12 +269,16 @@ def load_info(label, exe, **extra):
             cross.append(wait_done(t))
             time.sleep(3)
             mem.append(memory(proc.pid)[1])
+            # 新しいタブ(内部ページ)の表示にかかる時間
+            evaluate("/heavy?cross", "location.href=%s;1" % json.dumps(internal("https://mint.example/newtab.html")))
+            time.sleep(6)
+            newtab.append(evaluate("/newtab.html", "Math.round(performance.getEntriesByType('navigation')[0].duration)"))
         except Exception as ex:
             print("INFO load %s not measured: %r" % (label, ex))
         finally:
             stop(proc)
     med = lambda v: statistics.median([x for x in v if x is not None]) if any(x is not None for x in v) else None
-    print("INFO load %s first=%ss second=%ss other-site=%ss private=%sMB" % (label, med(first), med(second), med(cross), med(mem)))
+    print("INFO load %s first=%ss second=%ss other-site=%ss private=%sMB newtab=%sms %s" % (label, med(first), med(second), med(cross), med(mem), med(newtab), newtab))
 
 
 def youtube_info(label, exe):
@@ -408,7 +413,16 @@ def reset_profile(block=True, plugins=False):
             f.write("document.documentElement.setAttribute('data-evil','1')")
 
 
+OLD_EXES = set()  # 2.9.0 以前: 内部ページのホスト名が mint.local
+CURRENT_EXE = [""]
+
+
+def internal(url):
+    return url.replace("https://mint.example/", "https://mint." + "local/") if CURRENT_EXE[0] in OLD_EXES else url
+
+
 def start(exe, *args):
+    CURRENT_EXE[0] = exe
     t0 = time.time()
     return subprocess.Popen([exe] + list(args), cwd=os.path.dirname(exe)), t0
 
@@ -435,7 +449,7 @@ def stop(proc):
 
 def open_tab(current, url, wait_path=None):
     t = time.time()
-    evaluate(current, "window.open(%s);1" % json.dumps(url))
+    evaluate(current, "window.open(%s);1" % json.dumps(internal(url)))
     if wait_path:
         return wait_hit(wait_path, t)
     time.sleep(3)
@@ -531,17 +545,28 @@ def features(exe):
     evaluate("/p?n=1", "location.href='/dl';1")
     checks.append(("download starts", wait_hit("/dl", t) is not None))
     time.sleep(3)
-    open_tab("/p?n=1", "https://mint.local/downloads.html")
+    open_tab("/p?n=1", "https://mint.example/downloads.html")
     text = evaluate("/downloads.html", "document.getElementById('list').textContent")
     checks.append(("downloads page shows completed item", "完了" in (text or "") and "e2e" in (text or "")))
-    open_tab("/downloads.html", "https://mint.local/tasks.html")
+    open_tab("/downloads.html", "https://mint.example/tasks.html")
     n = evaluate("/tasks.html", "document.querySelectorAll('#list .item').length")
     checks.append(("tasks page lists tabs", n == 3))
     mem = evaluate("/tasks.html", "document.getElementById('mem').textContent+'/'+document.getElementById('priv').textContent")
     checks.append(("tasks page shows memory", bool(mem) and "-" not in mem))
     open_tab("/tasks.html", BASE + "/p?n=2", "/p?n=2")
-    open_tab("/p?n=2", "https://mint.local/settings.html")
+    open_tab("/p?n=2", "https://mint.example/settings.html")
     checks.append(("settings page loads", (evaluate("/settings.html", "document.body.textContent.length") or 0) > 200))
+    # 起動中に別のアプリからリンクを開くと、今のウィンドウの新しいタブに入る
+    t = time.time()
+    second = subprocess.Popen([exe, BASE + "/p?n=8"], cwd=os.path.dirname(exe))
+    try:
+        second.wait(20)
+        handed = True
+    except subprocess.TimeoutExpired:
+        second.kill()
+        handed = False
+    checks.append(("second launch hands the link over and exits", handed))
+    checks.append(("handed link opens in the running window", wait_hit("/p?n=8", t) is not None))
     stop(proc)
 
     reset_profile(block=False)
@@ -653,7 +678,7 @@ def settings_page_checks(exe):
     try:
         wait_hit("/p?n=1", t0)
         time.sleep(4)
-        evaluate("/p?n=1", "location.href='https://page-stats.mintplugin.local/settings.html';1")
+        evaluate("/p?n=1", "location.href='https://page-stats.mintplugin.example/settings.html';1")
         time.sleep(5)
         got = evaluate("/settings.html", "document.documentElement.getAttribute('data-ready')+':'+document.getElementById('speed').value+':'+typeof window.mint")
         print("INFO plugin settings page: %s" % got)
@@ -708,7 +733,7 @@ def api_checks(exe):
     proc, t0 = start(exe)
     wait_hit("/p?n=1", t0)
     time.sleep(3)
-    open_tab("/p?n=1", "https://mint.local/dev.html")
+    open_tab("/p?n=1", "https://mint.example/dev.html")
     time.sleep(3)
     n = evaluate("/dev.html", "document.getElementById('main').textContent.length")
     checks.append(("developer page shows data", (n or 0) > 100))
@@ -730,6 +755,9 @@ def main():
     builds = [a.split("=", 1) for a in sys.argv[1:]]
     failed = False
     runs = {label: [] for label, _ in builds}
+    for label, exe in builds:
+        if tuple(int(x) for x in label.split(".")) <= (2, 9, 0):
+            OLD_EXES.add(os.path.abspath(exe))
     for i in range(3):  # 版を交互に測って、実行順の偏りを減らす
         for label, exe in builds:
             exe = os.path.abspath(exe)
@@ -776,7 +804,7 @@ def main():
         failed = True
     for label, exe in builds:
         load_info(label, os.path.abspath(exe))
-    load_info(builds[-1][0] + " (FastLoad=off)", os.path.abspath(builds[-1][1]), FastLoad=False)
+    load_info(builds[-1][0] + " (FastLoad=on)", os.path.abspath(builds[-1][1]), FastLoad=True, Ver=10)
     load_info(builds[-1][0] + " (JsSizeFirst=on)", os.path.abspath(builds[-1][1]), JsSizeFirst=True, Ver=9)
     for label, exe in builds:
         youtube_info(label, os.path.abspath(exe))

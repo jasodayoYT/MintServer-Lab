@@ -261,7 +261,7 @@ rakuten-marketing.com linkshare.com accesstrade.net a8.net valuecommerce.com afb
                 !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
 
             string host = ExtractHost(url);
-            if (host.Length == 0 || host == "mint.local") return false;
+            if (host.Length == 0 || host == "mint.example") return false;
             if (IsSafeHost(host)) return false;
 
             byte verdict;

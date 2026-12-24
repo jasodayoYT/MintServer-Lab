@@ -104,6 +104,18 @@ namespace MintLite
                 fixedS = true;
             }
             if (MigratePerformanceSettings(S)) fixedS = true;
+            if (S.Ver < 10)
+            {
+                S.Ver = 10;
+                // 2.9.0 の「表示の速さを優先」は効果を確認できなかったので標準をオフに戻す(2.8.1 と同じ動作になる)
+                S.FastLoad = false;
+                S.Home = Settings.MoveInternalUrl(S.Home);
+                S.NewTabUrl = Settings.MoveInternalUrl(S.NewTabUrl);
+                if (S.Tabs != null) foreach (var st in S.Tabs) st.Url = Settings.MoveInternalUrl(st.Url);
+                foreach (var b in BM) b.Url = Settings.MoveInternalUrl(b.Url);
+                if (!inPrivate) Store.Save("bookmarks.json", BM);
+                fixedS = true;
+            }
             if (fixedS && !inPrivate) Store.Save("settings.json", S);
             LoadUi();
             Anim.UserEnabled = S.Animations;
@@ -185,8 +197,8 @@ namespace MintLite
             transBtn.Click += (s, e) => Fire(TranslateCurrentAsync());
             shield.Click += (s, e) => { S.Block = !S.Block; ApplyBlockAll(); UpdateShield(); };
             pipBtn.Click += (s, e) => { if (cur != null && cur.Web != null) Fire(cur.Web.ExecuteScriptAsync(WebScripts.PipScript)); };
-            dlBtn.Click += (s, e) => OpenOrFocusPage("https://mint.local/downloads.html", "ダウンロード");
-            accBtn.Click += (s, e) => OpenOrFocusPage("https://mint.local/account.html", "アカウント");
+            dlBtn.Click += (s, e) => OpenOrFocusPage("https://mint.example/downloads.html", "ダウンロード");
+            accBtn.Click += (s, e) => OpenOrFocusPage("https://mint.example/account.html", "アカウント");
             menu.Click += (s, e) => ShowMenu();
             homeBtn.Click += (s, e) => GoHome();
             bar.HoverTab += OnTabHover;
@@ -228,7 +240,7 @@ namespace MintLite
 
             powerTimer.Tick += (s, e) => { powerTimer.Stop(); Fire(PowerTickAsync()); };
 
-            Load += (s, e) => { InitMem(); Fire(InitAsync()); };
+            Load += (s, e) => { InitMem(); StartLinkListener(); Fire(InitAsync()); };
             FormClosing += (s, e) => { Emit("events.onBeforeClose", null); SaveAll(); closing = true; };
         }
 
@@ -374,6 +386,7 @@ namespace MintLite
 
         Task<CoreWebView2Environment> envTask;
         Task prepTask;
+        bool sessionReady; // 前回のタブを開き終える前に閉じた場合は、保存したタブを上書きしない
 
         // 起動引数は自己テストからも確認できるようにまとめる。
         // JavaScript は実行速度優先、音声 MSE は Chromium の標準上限を使う。
@@ -438,6 +451,10 @@ namespace MintLite
                     S.Workspace = ""; // 前のタブを開いていないので、ワークスペースを上書きしないように外す
                     NewHome();
                 }
+                sessionReady = true;
+                foreach (var link in pendingLinks) Fire(SelectTabAsync(AddTab(link, null, true)));
+                pendingLinks.Clear();
+                Fire(Task.Run((Action)WindowsIntegration.RefreshPaths));
                 RebuildPluginButtons();
 
                 if (!string.IsNullOrEmpty(startUrl))
@@ -464,7 +481,7 @@ namespace MintLite
         {
             if (S.NewTabMode == "blank") return "about:blank";
             if (S.NewTabMode == "custom" && Settings.IsValidPageUrl(S.NewTabUrl)) return S.NewTabUrl.Trim();
-            return "https://mint.local/newtab.html";
+            return "https://mint.example/newtab.html";
         }
 
         // ---------------------------------------------------------- タブ
@@ -544,7 +561,7 @@ namespace MintLite
                 try { w.Profile.PreferredTrackingPreventionLevel = S.TrackingLevel == "strict" ? CoreWebView2TrackingPreventionLevel.Strict : S.TrackingLevel == "basic" ? CoreWebView2TrackingPreventionLevel.Basic : CoreWebView2TrackingPreventionLevel.Balanced; } catch { }
                 ApplyColorScheme(t);
                 try { c.DefaultBackgroundColor = theme.IsDark ? Color.FromArgb(32, 33, 36) : Color.White; } catch { }
-                w.SetVirtualHostNameToFolderMapping("mint.local", Store.PagesDir, CoreWebView2HostResourceAccessKind.Allow);
+                w.SetVirtualHostNameToFolderMapping("mint.example", Store.PagesDir, CoreWebView2HostResourceAccessKind.Allow);
 
                 // まとめて登録して、最初のページを開くまでの往復の待ちを減らす(登録の順番は変わらない)
                 var scripts = new List<Task>();
@@ -577,6 +594,9 @@ namespace MintLite
 
                 w.NavigationStarting += (s, e) =>
                 {
+                    // 以前の版で保存した内部ページのURLは、今の名前に直して開く
+                    string moved = Settings.MoveInternalUrl(e.Uri);
+                    if (moved != e.Uri) { e.Cancel = true; w.Navigate(moved); return; }
                     if (S.StripTracking)
                     {
                         string cleaned = Blocker.IsAuthUrl(e.Uri) ? e.Uri : TrackingCleaner.CleanUrl(e.Uri);
@@ -586,6 +606,7 @@ namespace MintLite
                     t.Busy = true; t.Blocked = 0; t.Translated = false;
                     if (t == cur) UpdateProgress();
                     t.HostName = Blocker.ExtractHost(e.Uri);
+                    Fire(ApplyBlockAsync(t));
                     if (t == cur) { UpdateShield(); UpdateTransBtn(); reload.Text = "×"; reload.Glyph = "\uE711"; }
                     Emit("events.onNavigation", new { url = e.Uri }, t);
                 };
@@ -605,9 +626,10 @@ namespace MintLite
                 {
                     t.Busy = false;
                     ApplySiteZoom(t);
-                    if (!Anim.Enabled && w.Source.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase))
+                    if (!Anim.Enabled && w.Source.StartsWith("https://mint.example/", StringComparison.OrdinalIgnoreCase))
                         Fire(w.ExecuteScriptAsync("document.documentElement.classList.add('noanim')"));
                     t.HostName = Blocker.ExtractHost(w.Source); // ダウンロードなどで移動しなかった場合に戻す
+                    Fire(ApplyBlockAsync(t));
                     if (t == cur) UpdateProgress();
                     if (t == cur) { reload.Text = "↻"; reload.Glyph = "\uE72C"; UpdateNav(); UpdateShield(); }
                     if (e.IsSuccess || e.HttpStatusCode >= 400) RecordHistory(t.Title, t.Url); // つながらなかったページは残さない
@@ -615,7 +637,7 @@ namespace MintLite
 
                     if (S.AutoTranslate && e.IsSuccess &&
                         t.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase) &&
-                        !t.Url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase))
+                        !t.Url.StartsWith("https://mint.example/", StringComparison.OrdinalIgnoreCase))
                     {
                         string lang = await Translator.DetectPageLangAsync(w);
                         if (!t.Closed && t.Web == w && !string.IsNullOrEmpty(lang) && !S.TranslateLang.StartsWith(lang, StringComparison.OrdinalIgnoreCase))
@@ -625,17 +647,26 @@ namespace MintLite
 
                 w.PermissionRequested += (s, e) => HandlePermission(e);
                 w.DownloadStarting += (s, e) => HandleDownload(e);
+                // 再生の権利確認(DRM)の結果だけを記録する(接続先と状態番号のみ。原因を調べるため)
+                w.WebResourceResponseReceived += (s, e) =>
+                {
+                    try
+                    {
+                        Uri u;
+                        if (IsSpotifyProtectedHost(t.HostName) && Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out u) && u.AbsolutePath.IndexOf("license", StringComparison.OrdinalIgnoreCase) >= 0 && e.Request.Method == "POST")
+                            Log.Info("drm-license " + u.Host + " " + e.Response.StatusCode);
+                    }
+                    catch (Exception ex) { Log.Error("drm-log", ex); }
+                };
                 w.HistoryChanged += (s, e) => { if (t == cur) UpdateNav(); };
                 w.NewWindowRequested += async (s, e) =>
                 {
-                    bool popup = e.WindowFeatures.HasSize || e.WindowFeatures.HasPosition || string.IsNullOrEmpty(e.Uri) || e.Uri == "about:blank";
-                    if (!popup) { e.Handled = true; var nt0 = AddTab(e.Uri, null, true); Fire(SelectTabAsync(nt0)); return; }
-                    if (!e.IsUserInitiated) { e.Handled = true; return; }
-                    // ログイン用のポップアップは window.opener が必要なので、同じ環境の新しいタブをそのまま渡す
+                    if (!e.IsUserInitiated) { e.Handled = true; return; } // 操作していないのに開く画面は出さない
+                    // ログインの画面は window.opener が、フォームの送信は本文が必要なので、新しいタブをそのまま渡す
                     var def = e.GetDeferral();
                     try
                     {
-                        var nt = AddTab("", "新しいウィンドウ", true);
+                        var nt = AddTab("", "新しいタブ", true);
                         nt.NoNav = true;
                         await SelectTabAsync(nt);
                         if (nt.Web != null) e.NewWindow = nt.Web;
@@ -651,7 +682,7 @@ namespace MintLite
                 w.IsDocumentPlayingAudioChanged += (s, e) => { t.AudibleUntil = DateTime.Now.AddMinutes(3); RefreshBar(); UpdateMusicMode(); Emit("events.onTabUpdated", new { change = "audio" }, t); Emit("media.onChanged", new { audible = IsAudible(t) }, t); };
                 w.FrameNavigationStarting += (s, e) =>
                 {
-                    if (S.Block && t.Url.IndexOf("mint.local", StringComparison.OrdinalIgnoreCase) < 0 && Blocker.IsBlocked(e.Uri, t.HostName)) { e.Cancel = true; t.Blocked++; totalBlocked++; }
+                    if (S.Block && t.Url.IndexOf("mint.example", StringComparison.OrdinalIgnoreCase) < 0 && Blocker.IsBlocked(e.Uri, t.HostName)) { e.Cancel = true; t.Blocked++; totalBlocked++; }
                 };
                 w.ContextMenuRequested += (s, e) => OnContextMenuRequested(t, e);
                 w.WebMessageReceived += (s, e) => HandleWebMessage(t, e);
@@ -705,7 +736,9 @@ namespace MintLite
         {
             var w = t.Web;
             if (w == null) return;
-            bool extra = pluginRules.Count > 0, filter = S.Block || extra;
+            // Spotify の再生(権利保護の通信)に手を加えないよう、Spotify のページでは通信の監視を外す
+            bool player = IsSpotifyProtectedHost(t.HostName);
+            bool extra = !player && pluginRules.Count > 0, filter = !player && (S.Block || pluginRules.Count > 0);
             if (filter != t.Filtered)
             {
                 foreach (var ctx in BlockContexts)
@@ -729,7 +762,7 @@ namespace MintLite
             if (cosmetic && t.CosmeticId == null)
             {
                 t.CosmeticId = ""; // 登録中
-                string id = await w.AddScriptToExecuteOnDocumentCreatedAsync("if(location.hostname!=='mint.local'){" + Blocker.CosmeticScript + "}");
+                string id = await w.AddScriptToExecuteOnDocumentCreatedAsync("if(location.hostname!=='mint.example'&&!/(^|\\.)spotify\\.com$/.test(location.hostname)){" + Blocker.CosmeticScript + "}");
                 if (t.Web != w) return;
                 t.CosmeticId = id;
                 if (!(S.Block && S.CosmeticBlock)) { w.RemoveScriptToExecuteOnDocumentCreated(id); t.CosmeticId = null; }
@@ -745,7 +778,7 @@ namespace MintLite
         {
             string origin = Blocker.ExtractHost(e.Uri);
             string kind = e.PermissionKind.ToString();
-            if (origin == "mint.local" && e.PermissionKind == CoreWebView2PermissionKind.Geolocation) { e.State = CoreWebView2PermissionState.Allow; return; }
+            if (origin == "mint.example" && e.PermissionKind == CoreWebView2PermissionKind.Geolocation) { e.State = CoreWebView2PermissionState.Allow; return; }
             var saved = PERMS.FirstOrDefault(p => p.Origin == origin && p.Kind == kind);
             if (saved != null)
             {
@@ -838,7 +871,7 @@ namespace MintLite
                     return;
                 }
 
-                if (string.IsNullOrEmpty(e.Source) || !e.Source.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase))
+                if (string.IsNullOrEmpty(e.Source) || !e.Source.StartsWith("https://mint.example/", StringComparison.OrdinalIgnoreCase))
                     return;
                 if (!msg.ContainsKey("cmd")) return;
                 string cmd = Convert.ToString(msg["cmd"]);
@@ -874,6 +907,7 @@ namespace MintLite
                 else if (cmd == "reloadBlocker") { Blocker.Load(); SendSettingsToWeb(t.Web); t.Web.PostWebMessageAsJson(Store.J.Serialize(new { cmd = "toast", text = "再読み込み完了 (" + Blocker.Count + "件)" })); }
                 else if (HandlePluginMessage(t, cmd, msg)) { }
                 else if (HandleCatalogMessage(t, cmd, msg)) { }
+                else if (HandleWindowsMessage(t, cmd, msg)) { }
                 else if (cmd == "openPluginsDir") { Plugins.EnsureDir(); Process.Start("explorer.exe", Store.PluginsDir); }
                 else if (cmd == "editPage") { string full = Path.Combine(Store.PagesDir, Path.GetFileName(Convert.ToString(msg["page"]))); if (File.Exists(full)) Process.Start("notepad.exe", "\"" + full + "\""); }
                 else if (cmd == "clearData") ClearBrowsingDataAsync(t.Web);
@@ -929,7 +963,7 @@ namespace MintLite
                 else if (cmd == "deleteVault")
                 {
                     int idx = Convert.ToInt32(msg["index"]);
-                    if (idx >= 0 && idx < VAULT.Count) { VAULT.RemoveAt(idx); Store.Save("vault.json", VAULT); }
+                    if (VaultMatches(idx, msg)) { VAULT.RemoveAt(idx); Store.Save("vault.json", VAULT); }
                     SendAccountToWeb(t.Web, null);
                 }
                 else if (cmd == "searchLocal" && msg.ContainsKey("query"))
@@ -979,7 +1013,7 @@ namespace MintLite
         void CloseTab(Tab t)
         {
             if (t.Closed) return;
-            if (!string.IsNullOrEmpty(t.Url) && !t.Url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrEmpty(t.Url) && !t.Url.StartsWith("https://mint.example/", StringComparison.OrdinalIgnoreCase))
                 closed.Push(t.Url);
             int i = tabs.IndexOf(t);
             Emit("events.onTabRemoved", null, t);
@@ -1051,7 +1085,7 @@ namespace MintLite
         void RecordHistory(string title, string url)
         {
             if (inPrivate || string.IsNullOrEmpty(url)) return;
-            if (url.StartsWith("about:", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase) || Plugins.PageId(url) != null) return;
+            if (url.StartsWith("about:", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://mint.example/", StringComparison.OrdinalIgnoreCase) || Plugins.PageId(url) != null) return;
             if (HIST.Count > 0 && HIST[0].Url == url) return;
             HIST.Insert(0, new HistoryItem { Title = title ?? url, Url = url, Time = DateTime.Now.ToString("MM/dd HH:mm") });
             if (HIST.Count > 500) HIST.RemoveRange(500, HIST.Count - 500);
@@ -1083,13 +1117,13 @@ namespace MintLite
         static string ToDisplayUrl(string url)
         {
             if (string.IsNullOrEmpty(url) || url == "about:blank") return "";
-            if (url.Equals("https://mint.local/newtab.html", StringComparison.OrdinalIgnoreCase)) return "";
-            if (url.Equals("https://mint.local/settings.html", StringComparison.OrdinalIgnoreCase)) return "mint://settings";
-            if (url.Equals("https://mint.local/history.html", StringComparison.OrdinalIgnoreCase)) return "mint://history";
-            if (url.Equals("https://mint.local/account.html", StringComparison.OrdinalIgnoreCase)) return "mint://account";
+            if (url.Equals("https://mint.example/newtab.html", StringComparison.OrdinalIgnoreCase)) return "";
+            if (url.Equals("https://mint.example/settings.html", StringComparison.OrdinalIgnoreCase)) return "mint://settings";
+            if (url.Equals("https://mint.example/history.html", StringComparison.OrdinalIgnoreCase)) return "mint://history";
+            if (url.Equals("https://mint.example/account.html", StringComparison.OrdinalIgnoreCase)) return "mint://account";
             if (url.Equals(BookmarksUrl, StringComparison.OrdinalIgnoreCase)) return "mint://bookmarks";
-            if (url.Equals("https://mint.local/tasks.html", StringComparison.OrdinalIgnoreCase)) return "mint://tasks";
-            if (url.Equals("https://mint.local/downloads.html", StringComparison.OrdinalIgnoreCase)) return "mint://downloads";
+            if (url.Equals("https://mint.example/tasks.html", StringComparison.OrdinalIgnoreCase)) return "mint://tasks";
+            if (url.Equals("https://mint.example/downloads.html", StringComparison.OrdinalIgnoreCase)) return "mint://downloads";
             string pid = Plugins.PageId(url);
             if (pid != null) return "mint://plugin/" + pid;
             return url;
@@ -1100,7 +1134,7 @@ namespace MintLite
             if (cur == null || (!force && addr.Focused)) return;
             string disp = ToDisplayUrl(cur.Url);
             addr.Text = disp;
-            if (cur.Url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(disp)) SetLock("search");
+            if (cur.Url.StartsWith("https://mint.example/", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(disp)) SetLock("search");
             else if (cur.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) SetLock("lock");
             else SetLock("info");
             bool bk = BM.Any(b => b.Url == cur.Url);
@@ -1161,14 +1195,14 @@ namespace MintLite
         {
             s = (s ?? "").Trim();
             if (s.Length == 0) return GetNewTabUrl();
-            if (s.Equals("mint://settings", StringComparison.OrdinalIgnoreCase)) return "https://mint.local/settings.html";
-            if (s.Equals("mint://newtab", StringComparison.OrdinalIgnoreCase)) return "https://mint.local/newtab.html";
-            if (s.Equals("mint://history", StringComparison.OrdinalIgnoreCase)) return "https://mint.local/history.html";
-            if (s.Equals("mint://passwords", StringComparison.OrdinalIgnoreCase)) return "https://mint.local/account.html";
-            if (s.Equals("mint://account", StringComparison.OrdinalIgnoreCase)) return "https://mint.local/account.html";
+            if (s.Equals("mint://settings", StringComparison.OrdinalIgnoreCase)) return "https://mint.example/settings.html";
+            if (s.Equals("mint://newtab", StringComparison.OrdinalIgnoreCase)) return "https://mint.example/newtab.html";
+            if (s.Equals("mint://history", StringComparison.OrdinalIgnoreCase)) return "https://mint.example/history.html";
+            if (s.Equals("mint://passwords", StringComparison.OrdinalIgnoreCase)) return "https://mint.example/account.html";
+            if (s.Equals("mint://account", StringComparison.OrdinalIgnoreCase)) return "https://mint.example/account.html";
             if (s.Equals("mint://bookmarks", StringComparison.OrdinalIgnoreCase)) return BookmarksUrl;
-            if (s.Equals("mint://tasks", StringComparison.OrdinalIgnoreCase)) return "https://mint.local/tasks.html";
-            if (s.Equals("mint://downloads", StringComparison.OrdinalIgnoreCase)) return "https://mint.local/downloads.html";
+            if (s.Equals("mint://tasks", StringComparison.OrdinalIgnoreCase)) return "https://mint.example/tasks.html";
+            if (s.Equals("mint://downloads", StringComparison.OrdinalIgnoreCase)) return "https://mint.example/downloads.html";
             if (Regex.IsMatch(s, @"^[a-zA-Z][a-zA-Z0-9+.\-]*://") || s.StartsWith("about:") || s.StartsWith("edge:"))
                 return S.StripTracking ? TrackingCleaner.CleanUrl(s) : s;
             if (s.IndexOf(' ') < 0 && (s.Contains(".") || s.StartsWith("localhost")))
@@ -1206,7 +1240,7 @@ namespace MintLite
 
         void ToggleBookmark()
         {
-            if (cur == null || string.IsNullOrEmpty(cur.Url) || cur.Url.StartsWith("https://mint.local/")) return;
+            if (cur == null || string.IsNullOrEmpty(cur.Url) || cur.Url.StartsWith("https://mint.example/")) return;
             var ex = BM.FirstOrDefault(b => b.Url == cur.Url);
             if (ex != null) BM.Remove(ex); else BM.Add(new Bookmark { Title = cur.Title, Url = cur.Url });
             SaveBookmarks();
@@ -1232,10 +1266,10 @@ namespace MintLite
             if (ctrl && k == Keys.D) { ToggleBookmark(); return true; }
             if (ctrl && shift && k == Keys.O) { OpenOrFocusPage(BookmarksUrl, "ブックマーク"); return true; }
             if (ctrl && shift && (k == Keys.PageUp || k == Keys.PageDown)) { MoveCurrentTab(k == Keys.PageUp ? -1 : 1); return true; }
-            if (ctrl && k == Keys.H) { OpenOrFocusPage("https://mint.local/history.html", "履歴"); return true; }
-            if (ctrl && k == Keys.J) { OpenOrFocusPage("https://mint.local/downloads.html", "ダウンロード"); return true; }
+            if (ctrl && k == Keys.H) { OpenOrFocusPage("https://mint.example/history.html", "履歴"); return true; }
+            if (ctrl && k == Keys.J) { OpenOrFocusPage("https://mint.example/downloads.html", "ダウンロード"); return true; }
             if (ctrl && k == Keys.P) { if (cur != null && cur.Web != null) cur.Web.ShowPrintUI(); return true; }
-            if (ctrl && k == Keys.Oemcomma) { OpenOrFocusPage("https://mint.local/settings.html", "設定"); return true; }
+            if (ctrl && k == Keys.Oemcomma) { OpenOrFocusPage("https://mint.example/settings.html", "設定"); return true; }
             if (ctrl && k == Keys.N) { Process.Start(Application.ExecutablePath, shift ? "--inprivate" : ""); return true; }
             if (ctrl && k == Keys.Tab) { Cycle(shift ? -1 : 1); return true; }
             if (ctrl && k >= Keys.D1 && k <= Keys.D9) { int n = k == Keys.D9 ? tabs.Count - 1 : k - Keys.D1; if (n >= 0 && n < tabs.Count) Fire(SelectTabAsync(tabs[n])); return true; }
@@ -1251,7 +1285,7 @@ namespace MintLite
             if (k == Keys.Escape && f11Fs) { ToggleF11(); return true; }
             if (ctrl && k == Keys.U) { ViewSource(); return true; }
             if (ctrl && shift && k == Keys.A) { ShowTabSearch(); return true; }
-            if (shift && k == Keys.Escape) { OpenOrFocusPage("https://mint.local/tasks.html", "タスク管理"); return true; }
+            if (shift && k == Keys.Escape) { OpenOrFocusPage("https://mint.example/tasks.html", "タスク管理"); return true; }
             if (ctrl && shift && k == Keys.Delete) { if (cur != null && cur.Web != null) ClearBrowsingDataAsync(cur.Web); return true; }
             if (k == Keys.F12) { if (cur != null && cur.Web != null) cur.Web.OpenDevToolsWindow(); return true; }
             if (alt && k == Keys.Left) { if (cur != null && cur.Web != null && cur.Web.CanGoBack) cur.Web.GoBack(); return true; }
@@ -1307,9 +1341,12 @@ namespace MintLite
                     }
                     catch { }
                 }
-                S.Tabs = SessionTabs();
-                SaveCurrentWorkspace();
-                S.Active = Math.Max(0, S.Tabs.FindIndex(x => cur != null && x.Url == cur.Url));
+                if (sessionReady)
+                {
+                    S.Tabs = SessionTabs();
+                    SaveCurrentWorkspace();
+                    S.Active = Math.Max(0, S.Tabs.FindIndex(x => cur != null && x.Url == cur.Url));
+                }
                 Store.Save("settings.json", S);
                 Store.Save("bookmarks.json", BM);
                 Store.Save("history.json", HIST);

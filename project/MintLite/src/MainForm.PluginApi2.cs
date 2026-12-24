@@ -359,7 +359,7 @@ namespace MintLite
 
         bool PluginBlocked(string url)
         {
-            if (pluginRules.Count == 0 || url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase)) return false;
+            if (pluginRules.Count == 0 || url.StartsWith("https://mint.example/", StringComparison.OrdinalIgnoreCase)) return false;
             if (url.Length > 4000) url = url.Substring(0, 4000);
             try { return pluginRules.Values.Any(l => l.Any(r => r.IsMatch(url))); }
             catch (RegexMatchTimeoutException) { return false; }

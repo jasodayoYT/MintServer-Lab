@@ -11,7 +11,7 @@ namespace MintLite
 {
     partial class MainForm
     {
-        const string DevUrl = "https://mint.local/dev.html";
+        const string DevUrl = "https://mint.example/dev.html";
         bool devEvents;
         readonly LinkedList<object> devEventLog = new LinkedList<object>();
 
@@ -53,7 +53,7 @@ namespace MintLite
             }).ToList();
         }
 
-        /// <summary>内部ページ(mint.local)からのプラグイン操作。処理したら true。</summary>
+        /// <summary>内部ページ(mint.example)からのプラグイン操作。処理したら true。</summary>
         bool HandlePluginMessage(Tab t, string cmd, Dictionary<string, object> msg)
         {
             Func<string, string> s = k => msg.ContainsKey(k) ? Convert.ToString(msg[k]) : "";

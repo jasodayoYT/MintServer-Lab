@@ -13,7 +13,7 @@ namespace MintLite
     {
         public const string Script = @"(function(){
 try{
-if(window.__mintPw||location.hostname==='mint.local')return;window.__mintPw=1;
+if(window.__mintPw||location.hostname==='mint.example')return;window.__mintPw=1;
 var W=window.chrome&&window.chrome.webview;if(!W)return;
 if(location.protocol!=='https:'&&location.hostname!=='localhost')return;
 function post(o){try{W.postMessage(o)}catch(e){}}
@@ -104,7 +104,7 @@ W.addEventListener('message',function(ev){var d=ev.data;if(d&&d.mintFill)fill(d.
         {
             if (string.IsNullOrEmpty(saved) || string.IsNullOrEmpty(host)) return false;
             saved = saved.ToLowerInvariant(); host = host.ToLowerInvariant();
-            return saved == host || host.EndsWith("." + saved) || saved.EndsWith("." + host);
+            return saved == host || host.EndsWith("." + saved);
         }
 
         bool NeverSaveHas(string site)
@@ -124,7 +124,7 @@ W.addEventListener('message',function(ev){var d=ev.data;if(d&&d.mintFill)fill(d.
             var d = o as Dictionary<string, object>; if (d == null) return;
             string user = Convert.ToString(d.ContainsKey("u") ? d["u"] : "") ?? "", pass = Convert.ToString(d.ContainsKey("p") ? d["p"] : "") ?? "";
             string site = SiteOf(source);
-            if (site.Length == 0 || pass.Length == 0 || pass.Length > 256 || user.Length > 256 || site == "mint.local") return;
+            if (site.Length == 0 || pass.Length == 0 || pass.Length > 256 || user.Length > 256 || site == "mint.example") return;
             if (NeverSaveHas(site)) return;
             string key = site + "|" + user + "|" + pass.GetHashCode();
             if (key == lastCredKey && (DateTime.Now - lastCredAt).TotalSeconds < 30) return;
@@ -160,8 +160,10 @@ W.addEventListener('message',function(ev){var d=ev.data;if(d&&d.mintFill)fill(d.
         void OnCredRequest(Tab t, string source, string pickUser)
         {
             if (inPrivate || !S.AutoFillPasswords || t.Web == null) return;
+            Uri page;
+            if (!Uri.TryCreate(source, UriKind.Absolute, out page) || (page.Scheme != Uri.UriSchemeHttps && !page.IsLoopback)) return;
             string host = SiteOf(source);
-            if (host.Length == 0 || host == "mint.local") return;
+            if (host.Length == 0 || host == "mint.example") return;
             var list = VAULT.Where(v => SiteMatch(v.Site, host)).ToList();
             if (list.Count == 0) return;
             VaultEntry pick = pickUser != null ? list.FirstOrDefault(v => v.Username == pickUser) : list[0];
@@ -172,6 +174,13 @@ W.addEventListener('message',function(ev){var d=ev.data;if(d&&d.mintFill)fill(d.
                 t.Web.PostWebMessageAsJson(Store.J.Serialize(new { mintFill = new { u = pick.Username, p = pw, users = list.Select(v => v.Username).Distinct().Take(8).ToList(), picked = pickUser != null } }));
             }
             catch { }
+        }
+
+        /// <summary>画面の一覧と保管庫の並びがずれていないか(別のタブで保存すると番号が変わる)</summary>
+        bool VaultMatches(int idx, Dictionary<string, object> msg)
+        {
+            return idx >= 0 && idx < VAULT.Count && msg.ContainsKey("site") && msg.ContainsKey("username")
+                && (Convert.ToString(msg["site"]) ?? "") == (VAULT[idx].Site ?? "") && (Convert.ToString(msg["username"]) ?? "") == (VAULT[idx].Username ?? "");
         }
 
         /// <summary>保管庫の一覧(パスワード本体は含めない)</summary>
@@ -196,7 +205,7 @@ W.addEventListener('message',function(ev){var d=ev.data;if(d&&d.mintFill)fill(d.
                 }
                 finally { verifying = false; }
                 // 確認中にページを移動したり、一覧が変わった場合は何もしない
-                if (closing || idx >= VAULT.Count || VAULT[idx] != v || !(web.Source ?? "").StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase)) return;
+                if (closing || idx >= VAULT.Count || VAULT[idx] != v || !(web.Source ?? "").StartsWith("https://mint.example/", StringComparison.OrdinalIgnoreCase)) return;
             }
             string pw = AccountManager.Unprotect(v.EncryptedPassword);
             if (mode == "copy")

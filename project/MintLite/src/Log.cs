@@ -13,6 +13,26 @@ namespace MintLite
         static readonly Dictionary<string, int> seen = new Dictionary<string, int>();
         const long MaxBytes = 256 * 1024;
 
+        /// <summary>原因調べ用の短い記録(URLの中身や入力内容は渡さないこと)</summary>
+        public static void Info(string line)
+        {
+            try
+            {
+                lock (seen)
+                {
+                    int n;
+                    seen.TryGetValue(line, out n);
+                    if (n >= 3 || seen.Count > 100) return;
+                    seen[line] = n + 1;
+                    string p = Path.Combine(Store.Dir, "error.log");
+                    var fi = new FileInfo(p);
+                    if (fi.Exists && fi.Length > MaxBytes) fi.Delete();
+                    File.AppendAllText(p, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + line + Environment.NewLine);
+                }
+            }
+            catch { }
+        }
+
         public static void Error(string where, Exception ex)
         {
             try

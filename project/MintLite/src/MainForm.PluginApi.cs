@@ -205,7 +205,7 @@ namespace MintLite
         static string WebUrl(object o)
         {
             Uri u;
-            if (!Uri.TryCreate(Convert.ToString(o), UriKind.Absolute, out u) || (u.Scheme != "http" && u.Scheme != "https") || u.Host.Equals("mint.local", StringComparison.OrdinalIgnoreCase))
+            if (!Uri.TryCreate(Convert.ToString(o), UriKind.Absolute, out u) || (u.Scheme != "http" && u.Scheme != "https") || u.Host.Equals("mint.example", StringComparison.OrdinalIgnoreCase))
                 throw new PluginError("BAD_URL", "http / https の URL だけ指定できます");
             return u.AbsoluteUri;
         }
@@ -324,10 +324,10 @@ namespace MintLite
                 bgCtl = await env.CreateCoreWebView2ControllerAsync(bgHost.Handle);
                 bgCtl.IsVisible = false;
                 var web = bgCtl.CoreWebView2;
-                web.SetVirtualHostNameToFolderMapping("mint.local", Store.PagesDir, CoreWebView2HostResourceAccessKind.Allow);
+                web.SetVirtualHostNameToFolderMapping("mint.example", Store.PagesDir, CoreWebView2HostResourceAccessKind.Allow);
                 var loaded = new TaskCompletionSource<bool>();
                 web.NavigationCompleted += (s, e) => loaded.TrySetResult(e.IsSuccess);
-                web.Navigate("https://mint.local/bg.html");
+                web.Navigate("https://mint.example/bg.html");
                 await loaded.Task;
                 bgWorlds = await PrepareWorldsAsync(web, null);
                 string frame = await MainFrameId(() => Cdp(web, "Page.getFrameTree", null));

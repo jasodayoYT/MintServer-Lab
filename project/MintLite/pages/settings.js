@@ -3,7 +3,7 @@
   var S={},info={},cur=location.hash.replace('#','')||'general';
   var PRESETS=[['Google','https://www.google.com/search?q={0}'],['Bing','https://www.bing.com/search?q={0}'],['DuckDuckGo','https://duckduckgo.com/?q={0}'],['Yahoo! JAPAN','https://search.yahoo.co.jp/search?p={0}'],['Brave Search','https://search.brave.com/search?q={0}']];
   var LANGS=[['ja','日本語'],['en','English'],['zh-CN','简体中文'],['zh-TW','繁體中文'],['ko','한국어'],['es','Español'],['fr','Français'],['de','Deutsch'],['pt','Português'],['ru','Русский']];
-  var stor=null,catalog=null,storReq=false;
+  var stor=null,catalog=null,storReq=false,win=null,winReq=false;
 
   function save(k,v){var o={};o[k]=v;mint.send('saveSettings',o);S[k]=v}
   function sw(k,after){var cb=el('input',{type:'checkbox'});cb.checked=!!S[k];cb.addEventListener('change',function(){save(k,cb.checked);if(after)after(cb.checked)});return el('label',{class:'switch'},[cb,el('span')])}
@@ -40,6 +40,13 @@
       var rows=[set('新しいタブに表示する内容',null,mode)];
       if(S.NewTabMode==='custom')rows.push(set('指定URL','空欄にするとエラーの原因になるため、標準に戻ります',[url,hint],true));
       return[sec(null,rows),sec('ヒント',[set('カスタマイズ','新しいタブの右上「カスタマイズ」で、天気・ミニタスク・メモ・クイックアクセスの表示を切り替えられます',null)])]}],
+    ['windows','Windows',function(){
+      if(!win){if(!winReq){winReq=true;mint.send('getWindowsState')}return[sec(null,[set('読み込み中…',null,null)])]}
+      var cb=el('input',{type:'checkbox'});cb.checked=!!win.startup;
+      cb.addEventListener('change',function(){mint.send('setStartup',{on:cb.checked})});
+      return[sec('起動',[set('Windows の起動時に Tsubame を開く',win.startupBlocked?'タスク マネージャーの「スタートアップ アプリ」で無効にされています。ここでオフ→オンにすると戻ります':'サインインしたときに自動で開きます',el('label',{class:'switch'},[cb,el('span')]))]),
+        sec('標準のブラウザ',[set(win.isDefault?'Tsubame は標準のブラウザです':'標準のブラウザに設定する','Windows の設定が開きます。そこで「既定値に設定」を押してください(Windows の仕様で、アプリからは切り替えられません)',btn('設定を開く','registerBrowser')),
+          win.registered?set('登録を解除','標準ブラウザの候補から Tsubame を外します',btn('解除','unregisterBrowser')):null])]}],
     ['search','検索',function(){
       var cur=PRESETS.filter(function(p){return p[1]===S.Search})[0];
       var sp=el('select');PRESETS.forEach(function(p){sp.appendChild(el('option',{value:p[1],text:p[0]}))});sp.appendChild(el('option',{value:'__c',text:'カスタム'}));
@@ -127,7 +134,7 @@
           cat.push(set(c.name+'  v'+c.version,c.description,b));
         });
       }
-      return[sec('インストール済み',rows),sec('配布一覧',cat)].concat(pages,[sec('管理',[set('プラグインを作る','JS/CSSを好きなサイトに差し込めます。サンプルを作って編集できます',[btn('サンプル作成','createSamplePlugin'),btn('フォルダを開く','openPluginsDir'),btn('再読み込み','reloadPlugins')]),set('Chrome拡張(実験的)','拡張機能フォルダを展開して plugins フォルダに置く方式(対応は限定的)',null),set('プラグイン開発者モード','ログ・権限・検査などの開発者向け画面を使います(Ctrl+Shift+D)',[sw('DevMode',render),S.DevMode?btn('開く','navigate',{query:'https://mint.local/dev.html'}):null])])])}],
+      return[sec('インストール済み',rows),sec('配布一覧',cat)].concat(pages,[sec('管理',[set('プラグインを作る','JS/CSSを好きなサイトに差し込めます。サンプルを作って編集できます',[btn('サンプル作成','createSamplePlugin'),btn('フォルダを開く','openPluginsDir'),btn('再読み込み','reloadPlugins')]),set('Chrome拡張(実験的)','拡張機能フォルダを展開して plugins フォルダに置く方式(対応は限定的)',null),set('プラグイン開発者モード','ログ・権限・検査などの開発者向け画面を使います(Ctrl+Shift+D)',[sw('DevMode',render),S.DevMode?btn('開く','navigate',{query:'https://mint.example/dev.html'}):null])])])}],
     ['update','アップデートと通知',function(){
       var wb=el('input',{type:'text',class:'wide',placeholder:'https://discord.com/api/webhooks/...'});
       return[sec('アプリの更新',[
@@ -176,7 +183,7 @@
     rows.push(set('設定を初期値に戻す',null,el('button',{class:'btn small',text:'リセット',onclick:function(){mint.send('resetPluginSettings',{id:p.id})}})));
     return sec(p.name+' の設定 (v'+p.version+')',rows);
   }
-  var defs={search:'https://www.google.com/search?q={0}',newTab:'https://mint.local/newtab.html'};
+  var defs={search:'https://www.google.com/search?q={0}',newTab:'https://mint.example/newtab.html'};
   function tokenRow(){
     var t=el('input',{type:'password',class:'wide',placeholder:info.tokenSet?'設定済み(変更する場合のみ入力)':'github_pat_...(非公開リポジトリのときだけ)'});
     return set('GitHubトークン(任意)','通常は不要です(確認先は公開リポジトリ)。読み取り専用(Contents: Read)のトークン推奨。この端末で暗号化して保存します',[t,
@@ -194,6 +201,7 @@
   mint.on('settingsData',function(d){S=d.settings||{};info=d;if(d.defaults)defs=d.defaults;S.defaults=d.defaults;render()});
   mint.on('catalogData',function(d){catalog=d;if(cur==='plugins')render()});
   mint.on('storageInfo',function(d){stor=d;storReq=false;if(cur==='storage')render()});
+  mint.on('windowsState',function(d){win=d;winReq=false;if(cur==='windows')render()});
   mint.on('saved',function(d){mint.toast(d.restart?'保存しました(一部は再起動後に反映されます)':'保存しました');(d.warnings||[]).forEach(function(w,i){setTimeout(function(){mint.toast(w)},1800*(i+1))})});
   $('find').addEventListener('input',mint.debounce(render,120));
   mint.send('getSettings');

@@ -211,7 +211,7 @@ namespace MintLite
             return dir;
         }
 
-        public const string PageSuffix = ".mintplugin.local";
+        public const string PageSuffix = ".mintplugin.example";
 
         /// <summary>プラグインの設定画面の URL ならそのプラグインの ID、それ以外は null</summary>
         public static string PageId(string url)
@@ -245,7 +245,7 @@ namespace MintLite
         public static bool Matches(LoadedPlugin p, string url)
         {
             return !string.IsNullOrEmpty(url) && url.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-                && !url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase) && PageId(url) == null && IsMatch(p, url);
+                && !url.StartsWith("https://mint.example/", StringComparison.OrdinalIgnoreCase) && PageId(url) == null && IsMatch(p, url);
         }
 
         public static void CreateApiSample()
@@ -294,7 +294,7 @@ namespace MintLite
 
         public static string BuildInjectionScript(string url)
         {
-            if (string.IsNullOrEmpty(url) || url.StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase) || PageId(url) != null)
+            if (string.IsNullOrEmpty(url) || url.StartsWith("https://mint.example/", StringComparison.OrdinalIgnoreCase) || PageId(url) != null)
                 return null;
 
             StringBuilder sb = null;

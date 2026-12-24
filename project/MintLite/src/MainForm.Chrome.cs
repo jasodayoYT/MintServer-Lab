@@ -86,7 +86,7 @@ namespace MintLite
         }
 
         // ---------------------------------------------------------- ブックマーク マネージャー
-        const string BookmarksUrl = "https://mint.local/bookmarks.html";
+        const string BookmarksUrl = "https://mint.example/bookmarks.html";
         const int MaxBookmarks = 5000;
 
         void BookmarksChanged(CoreWebView2 web)
@@ -108,7 +108,7 @@ namespace MintLite
         static bool IsBookmarkUrl(string u)
         {
             Uri x;
-            return Uri.TryCreate(u, UriKind.Absolute, out x) && (x.Scheme == "http" || x.Scheme == "https") && x.Host != "mint.local";
+            return Uri.TryCreate(u, UriKind.Absolute, out x) && (x.Scheme == "http" || x.Scheme == "https") && x.Host != "mint.example";
         }
 
         bool HandleBookmarkMessage(CoreWebView2 web, string cmd, Dictionary<string, object> msg)

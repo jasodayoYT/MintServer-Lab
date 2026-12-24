@@ -382,7 +382,7 @@ namespace MintLite
 
         bool ShowingPage(string url) { return cur != null && cur.Web != null && IsOnScreen(cur) && cur.Url != null && cur.Url.StartsWith(url, StringComparison.OrdinalIgnoreCase); }
 
-        const string TasksUrl = "https://mint.local/tasks.html", DownloadsUrl = "https://mint.local/downloads.html";
+        const string TasksUrl = "https://mint.example/tasks.html", DownloadsUrl = "https://mint.example/downloads.html";
 
         /// <summary>タブの追加・削除・停止・再開をまとめて、表示中のタスク画面へ知らせる</summary>
         void NotifyTasks()

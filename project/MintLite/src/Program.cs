@@ -48,8 +48,10 @@ namespace MintLite
             foreach (var a in args)
             {
                 if (string.Equals(a, "--inprivate", StringComparison.OrdinalIgnoreCase)) inPrivate = true;
-                else if (url == null && !a.StartsWith("-")) url = a;
+                else if (url == null && !a.StartsWith("-")) url = SingleInstance.ExternalUrl(a) ?? a;
             }
+            // リンクを開くために呼ばれて、すでに起動していれば、そのウィンドウに渡して終わる
+            if (!inPrivate && url != null && SingleInstance.ExternalUrl(url) != null && SingleInstance.TrySend(url)) return 0;
             Application.Run(new MainForm(url, inPrivate));
             return 0;
         }
@@ -123,7 +125,7 @@ namespace MintLite
                 Check("omnibox calculator ignores dates and addresses", !MainForm.TryCalculate("2026-12-24", out calc) && !MainForm.TryCalculate("192.168.0.1", out calc) && !MainForm.TryCalculate("1+", out calc));
                 var qr = QrCode.Encode("https://e.jp/");
                 Check("qr code size and finder pattern", qr != null && qr.GetLength(0) == 21 && qr[0, 0] && !qr[1, 1] && qr[3, 3] && QrCode.Encode(new string('a', 3000)) == null);
-                Check("plugin page url", Plugins.PageId("https://page-stats.mintplugin.local/settings.html") == "page-stats" && Plugins.PageId("https://mint.local/settings.html") == null && Plugins.PageId("https://a.mintplugin.local.example.com/") == null);
+                Check("plugin page url", Plugins.PageId("https://page-stats.mintplugin.example/settings.html") == "page-stats" && Plugins.PageId("https://mint.example/settings.html") == null && Plugins.PageId("https://a.mintplugin.example.example.com/") == null);
                 var good = "[{\"id\":\"a\",\"files\":[{\"path\":\"manifest.json\",\"sha256\":\"" + new string('0', 64) + "\"}]}]";
                 Check("plugin catalog rejects unsafe paths", PluginCatalog.Parse(good).Count == 1 && PluginCatalog.Parse(good.Replace("manifest.json", "../manifest.json")).Count == 0);
                 Check("plugin id rejects path", !PluginData.IsValidId("../x") && !PluginData.IsValidId("a\\b") && !PluginData.IsValidId("..") && PluginData.IsValidId("my.plugin-1"));
@@ -142,6 +144,27 @@ namespace MintLite
                 Check("default JavaScript mode favors responsiveness", defaultBrowserArgs.IndexOf("--optimize-for-size", StringComparison.Ordinal) < 0);
                 Check("audio MSE buffer keeps Chromium default", defaultBrowserArgs.IndexOf("--mse-audio-buffer-size-limit-mb", StringComparison.Ordinal) < 0);
                 Check("video MSE buffer remains limited", defaultBrowserArgs.IndexOf("--mse-video-buffer-size-limit-mb=96", StringComparison.Ordinal) >= 0);
+                Check("old internal url moves", Settings.MoveInternalUrl("https://mint." + "local/settings.html#perf") == "https://mint.example/settings.html#perf");
+                Check("web url is unchanged", Settings.MoveInternalUrl("https://example.org/") == "https://example.org/");
+                Check("external link accepted", SingleInstance.ExternalUrl("https://example.org/a b") == "https://example.org/a%20b");
+                Check("external script link refused", SingleInstance.ExternalUrl("javascript:alert(1)") == null && SingleInstance.ExternalUrl("mint://settings") == null && SingleInstance.ExternalUrl("--inprivate") == null);
+                Check("external network file refused", SingleInstance.ExternalUrl(@"\\server\share\a.html") == null);
+                string dup = Path.Combine(Path.GetTempPath(), "tsubame-unique.txt");
+                File.WriteAllText(dup, "x");
+                Check("download does not overwrite", MainForm.UniquePath(dup) != dup);
+                File.Delete(dup);
+                // Windows への登録(CI の使い捨て環境で、登録して元に戻す)
+                if (Environment.GetEnvironmentVariable("CI") == "true")
+                {
+                    WindowsIntegration.SetStartup(true);
+                    Check("startup registered", WindowsIntegration.StartupRegistered);
+                    WindowsIntegration.SetStartup(false);
+                    Check("startup removed", !WindowsIntegration.StartupRegistered);
+                    WindowsIntegration.RegisterBrowser();
+                    Check("browser registered", WindowsIntegration.BrowserRegistered);
+                    WindowsIntegration.UnregisterBrowser();
+                    Check("browser unregistered", !WindowsIntegration.BrowserRegistered);
+                }
                 Check("Spotify player tab is kept alive", MainForm.IsSpotifyProtectedHost("open.spotify.com"));
                 Check("Spotify player subdomain is kept alive", MainForm.IsSpotifyProtectedHost("player.open.spotify.com"));
                 Check("Spotify account tab is kept alive", MainForm.IsSpotifyProtectedHost("accounts.spotify.com"));

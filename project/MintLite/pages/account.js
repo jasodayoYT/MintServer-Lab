@@ -22,8 +22,8 @@
       var pw=mint.el('span',{class:'s',text:'••••••••'});shown[e.index]=pw;
       vl.appendChild(mint.el('div',{class:'item'},[mint.fav(e.site,e.site),mint.el('div',{class:'grow'},[mint.el('div',{class:'t ellipsis',text:e.site}),mint.el('div',{class:'s ellipsis',text:(e.username||'(ユーザー名なし)')+(e.updated?'  ·  '+e.updated:'')})]),pw,
         mint.el('button',{class:'btn small',text:'表示',onclick:function(ev){if(pw.textContent!=='••••••••'){pw.textContent='••••••••';ev.target.textContent='表示';return}pw.btn=ev.target;mint.send('revealPassword',{index:e.index,mode:'show'})}}),
-        mint.el('button',{class:'btn small',text:'コピー',onclick:function(){mint.send('revealPassword',{index:e.index,mode:'copy'})}}),
-        mint.el('button',{class:'btn small danger',text:'削除',onclick:function(){if(confirm(e.site+' のパスワードを削除しますか？'))mint.send('deleteVault',{index:e.index})}})]));
+        mint.el('button',{class:'btn small',text:'コピー',onclick:function(){mint.send('revealPassword',{index:e.index,site:e.site,username:e.username,mode:'copy'})}}),
+        mint.el('button',{class:'btn small danger',text:'削除',onclick:function(){if(confirm(e.site+' のパスワードを削除しますか？'))mint.send('deleteVault',{index:e.index,site:e.site,username:e.username})}})]));
     });
     var p=document.getElementById('pwInfo');if(p)p.textContent=d.savePasswords?'パスワードの保存を確認する: オン':'パスワードの保存を確認する: オフ(設定で変更できます)';
   }

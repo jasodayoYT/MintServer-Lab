@@ -392,7 +392,8 @@ namespace MintLite
                         return true;
                     }
                 case "revealPassword":
-                    Fire(RevealPasswordAsync(web, Convert.ToInt32(msg["index"]), Convert.ToString(msg["mode"])));
+                    if (VaultMatches(Convert.ToInt32(msg["index"]), msg)) Fire(RevealPasswordAsync(web, Convert.ToInt32(msg["index"]), Convert.ToString(msg["mode"])));
+                    else SendAccountToWeb(web, null);
                     return true;
                 case "chooseDataDir": ChooseFolder(web, "data"); return true;
                 case "chooseDownloadDir": ChooseFolder(web, "download"); return true;
@@ -431,6 +432,18 @@ namespace MintLite
 
         // ======================================================= ダウンロード先
 
+        internal static string UniquePath(string path)
+        {
+            if (!File.Exists(path)) return path;
+            string dir = Path.GetDirectoryName(path), name = Path.GetFileNameWithoutExtension(path), ext = Path.GetExtension(path);
+            for (int i = 1; i < 1000; i++)
+            {
+                string p = Path.Combine(dir, name + " (" + i + ")" + ext);
+                if (!File.Exists(p)) return p;
+            }
+            return Path.Combine(dir, name + " " + DateTime.Now.Ticks + ext);
+        }
+
         void PrepareDownload(CoreWebView2DownloadStartingEventArgs e)
         {
             try
@@ -438,7 +451,7 @@ namespace MintLite
                 string name = Path.GetFileName(e.ResultFilePath);
                 if (string.IsNullOrEmpty(name)) name = "download";
                 if (!string.IsNullOrWhiteSpace(S.DownloadDir) && Directory.Exists(S.DownloadDir))
-                    e.ResultFilePath = Path.Combine(S.DownloadDir, name);
+                    e.ResultFilePath = UniquePath(Path.Combine(S.DownloadDir, name));
                 if (S.AskDownload)
                 {
                     using (var d = new SaveFileDialog { FileName = name, InitialDirectory = Path.GetDirectoryName(e.ResultFilePath) })
@@ -460,7 +473,7 @@ namespace MintLite
                 var items = e.MenuItems;
                 var tg = e.ContextMenuTarget;
                 int pos = 0;
-                bool internalPage = (t.Url ?? "").StartsWith("https://mint.local/", StringComparison.OrdinalIgnoreCase);
+                bool internalPage = (t.Url ?? "").StartsWith("https://mint.example/", StringComparison.OrdinalIgnoreCase);
                 if (tg.HasSelection && !string.IsNullOrWhiteSpace(tg.SelectionText))
                 {
                     string sel = tg.SelectionText.Trim();
@@ -545,6 +558,11 @@ namespace MintLite
                 {
                     MessageBox.Show(this, "インストール先に書き込めないため自動更新できません。\nダウンロードページを開きます: " + r.Url + "\n(ダウンロードしたZIPは " + zip + " にあります)", "Tsubame", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     if (!string.IsNullOrEmpty(r.Url)) Go(r.Url);
+                    return;
+                }
+                if (Updater.OtherInstanceRunning())
+                {
+                    MessageBox.Show(this, "Tsubame の別のウィンドウ(シークレットを含む)が開いています。\n閉じてから、もう一度「最新版をインストール」を押してください。", "Tsubame", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 Updater.StartApply(dir);
@@ -654,10 +672,10 @@ namespace MintLite
                 }
                 m.Items.Add(recent);
             }
-            Item(m, "ダウンロード", "Ctrl+J", (s, e) => OpenOrFocusPage("https://mint.local/downloads.html", "ダウンロード"));
-            Item(m, "履歴", "Ctrl+H", (s, e) => OpenOrFocusPage("https://mint.local/history.html", "履歴"));
-            Item(m, "タスクマネージャー", "Shift+Esc", (s, e) => OpenOrFocusPage("https://mint.local/tasks.html", "タスク管理"));
-            Item(m, "アカウントとパスワード保管庫", "", (s, e) => OpenOrFocusPage("https://mint.local/account.html", "アカウント"));
+            Item(m, "ダウンロード", "Ctrl+J", (s, e) => OpenOrFocusPage("https://mint.example/downloads.html", "ダウンロード"));
+            Item(m, "履歴", "Ctrl+H", (s, e) => OpenOrFocusPage("https://mint.example/history.html", "履歴"));
+            Item(m, "タスクマネージャー", "Shift+Esc", (s, e) => OpenOrFocusPage("https://mint.example/tasks.html", "タスク管理"));
+            Item(m, "アカウントとパスワード保管庫", "", (s, e) => OpenOrFocusPage("https://mint.example/account.html", "アカウント"));
             m.Items.Add(new ToolStripSeparator());
 
             var theme2 = new ToolStripMenuItem("テーマ");
@@ -694,7 +712,7 @@ namespace MintLite
             m.Items.Add(tools);
             Item(m, "全画面表示", "F11", (s, e) => ToggleF11(), fsActive);
             m.Items.Add(new ToolStripSeparator());
-            Item(m, "設定", "Ctrl+,", (s, e) => OpenOrFocusPage("https://mint.local/settings.html", "設定"));
+            Item(m, "設定", "Ctrl+,", (s, e) => OpenOrFocusPage("https://mint.example/settings.html", "設定"));
             Item(m, "アップデートを確認", "", (s, e) => Fire(CheckGitHubUpdateAsync(true, cur != null ? cur.Web : null)));
             Item(m, "終了", "", (s, e) => Close());
             foreach (ToolStripItem i in m.Items) MenuStyle.Style(i, theme);
