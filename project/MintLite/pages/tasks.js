@@ -5,7 +5,7 @@
   function watch(){
     clearInterval(timer);timer=0;
     if(document.visibilityState!=='visible')return;
-    mint.send('getTasks');timer=setInterval(function(){mint.send('getTaskMem')},5000);
+    mint.send('getTasks');mint.send('getTaskMem');timer=setInterval(function(){mint.send('getTaskMem')},5000);
   }
   document.addEventListener('visibilitychange',watch);
   mint.on('tasksData',function(d){

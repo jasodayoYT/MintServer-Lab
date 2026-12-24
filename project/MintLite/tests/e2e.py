@@ -551,8 +551,15 @@ def features(exe):
     open_tab("/downloads.html", "https://mint.example/tasks.html")
     n = evaluate("/tasks.html", "document.querySelectorAll('#list .item').length")
     checks.append(("tasks page lists tabs", n == 3))
-    mem = evaluate("/tasks.html", "document.getElementById('mem').textContent+'/'+document.getElementById('priv').textContent")
-    checks.append(("tasks page shows memory", bool(mem) and "-" not in mem))
+    mem_values = []
+    memory_deadline = time.time() + 10
+    while time.time() < memory_deadline:
+        mem = evaluate("/tasks.html", "document.getElementById('mem').textContent+'/'+document.getElementById('priv').textContent")
+        mem_values = (mem or "").split("/", 1)
+        if len(mem_values) == 2 and all(value.strip() and value.strip() != "-" for value in mem_values):
+            break
+        time.sleep(0.25)
+    checks.append(("tasks page shows memory", len(mem_values) == 2 and all(value.strip() and value.strip() != "-" for value in mem_values)))
     open_tab("/tasks.html", BASE + "/p?n=2", "/p?n=2")
     open_tab("/p?n=2", "https://mint.example/settings.html")
     checks.append(("settings page loads", (evaluate("/settings.html", "document.body.textContent.length") or 0) > 200))
