@@ -51,6 +51,7 @@ namespace MintLite
             lastWindowState = WindowState;
             SyncVisibility();
             LayoutViews();
+            ShowSideView(sideVisible);
             UpdateMusicMode();
             Emit("events.onWindowStateChanged", new { state = WindowState == FormWindowState.Minimized ? "minimized" : WindowState == FormWindowState.Maximized ? "maximized" : "normal" });
             Emit(WindowState == FormWindowState.Minimized ? "runtime.onSuspend" : "runtime.onResume", null);
@@ -72,7 +73,7 @@ namespace MintLite
         // ---------------------------------------------------------- タブの停止と再開
         // 停止は TrySuspendAsync / Resume だけを使う(MemoryUsageTargetLevel とは併用しない)。
 
-        bool IsOnScreen(Tab t) { return IsShown(t) && WindowState != FormWindowState.Minimized; }
+        bool IsOnScreen(Tab t) { return (IsShown(t) || (t != null && t == sideTab && sideVisible)) && WindowState != FormWindowState.Minimized; }
 
         // Spotify Web Player と認証タブは、停止/再開後に再生セッションが復旧しない場合があるため、
         // バックグラウンドでも WebView2 を生かしたままにする。
@@ -289,7 +290,7 @@ namespace MintLite
         void UpdateMusicMode()
         {
             if (closing) return;
-            bool want = S.MusicMode && WindowIdle && tabs.Any(IsAudible);
+            bool want = S.MusicMode && WindowIdle && (tabs.Any(IsAudible) || (sideTab != null && IsAudible(sideTab)));
             if (want != musicOn) SetMusicMode(want);
             else if (musicOn) Fire(FreezeOthersAsync());
         }

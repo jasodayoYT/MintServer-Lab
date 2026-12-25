@@ -44,6 +44,10 @@ namespace MintLite
         public bool SendDnt = false;
         public bool HoverPrefetch = false;
         public bool MouseGestures = true;
+        public int SidePanelWidth = 380;
+        public string SidePanelUrl = "";
+        public List<string> BlockOffHosts = new List<string>(); // 広告ブロックを使わないサイト
+        public List<string> MutedHosts = new List<string>();    // 音を消すサイト
         public bool SuggestGoogle = true;
         public bool Sleep = true;
         public int SuspendSeconds = 30;
@@ -97,6 +101,9 @@ namespace MintLite
         public bool Repair()
         {
             bool changed = false;
+            if (BlockOffHosts == null) { BlockOffHosts = new List<string>(); changed = true; }
+            if (MutedHosts == null) { MutedHosts = new List<string>(); changed = true; }
+            if (SidePanelUrl == null) SidePanelUrl = "";
             if (!IsValidSearch(Search) || Search.IndexOf("mint.example", StringComparison.OrdinalIgnoreCase) >= 0) { Search = DefaultSearch; changed = true; }
             if (!IsValidPageUrl(NewTabUrl)) { NewTabUrl = DefaultNewTab; changed = true; }
             if (!IsValidPageUrl(Home)) { Home = DefaultNewTab; changed = true; }

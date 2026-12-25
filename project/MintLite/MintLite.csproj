@@ -10,7 +10,7 @@
     <!-- 表示名。exe名・データの保存先は自動更新のため MintLite のまま -->
     <AssemblyTitle>Tsubame</AssemblyTitle>
     <Product>Tsubame</Product>
-    <Version>2.9.1</Version>
+    <Version>2.10.0</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Optimize>true</Optimize>

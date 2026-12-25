@@ -27,18 +27,14 @@ namespace MintLite
                 }
             }
             catch { family = null; }
-            try
-            {
-                bool fluent = false, mdl2 = false;
-                using (var ifc = new InstalledFontCollection())
-                    foreach (var ff in ifc.Families)
-                    {
-                        if (ff.Name == "Segoe Fluent Icons") fluent = true;
-                        else if (ff.Name == "Segoe MDL2 Assets") mdl2 = true;
-                    }
-                iconFamily = fluent ? "Segoe Fluent Icons" : (mdl2 ? "Segoe MDL2 Assets" : null);
-            }
-            catch { iconFamily = null; }
+            // PC の全フォントを一覧にすると時間がかかるので、使う2つの名前だけ調べる
+            iconFamily = Installed("Segoe Fluent Icons") ? "Segoe Fluent Icons" : Installed("Segoe MDL2 Assets") ? "Segoe MDL2 Assets" : null;
+        }
+
+        static bool Installed(string name)
+        {
+            try { using (new FontFamily(name)) return true; }
+            catch (ArgumentException) { return false; }
         }
 
         public static bool HasIcons { get { return iconFamily != null; } }

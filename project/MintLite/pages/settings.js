@@ -96,7 +96,7 @@
     ['controls','操作',function(){
       var rows=[['新しいタブ / 閉じる','Ctrl+T / Ctrl+W'],['閉じたタブを開く','Ctrl+Shift+T'],['アドレスバー','Ctrl+L / F6'],['タブを検索','Ctrl+Shift+A'],['ページを保存 / ファイルを開く','Ctrl+S / Ctrl+O'],['ホーム','Alt+Home'],['検索する(アドレスバー)','Ctrl+E / Ctrl+K'],['履歴 / ダウンロード','Ctrl+H / Ctrl+J'],['ソースを表示','Ctrl+U'],['ブックマーク マネージャー','Ctrl+Shift+O'],['タブを左右に移動','Ctrl+Shift+PageUp / PageDown'],['タスクマネージャー','Shift+Esc'],['全画面表示','F11'],['ズーム','Ctrl + / Ctrl - / Ctrl 0'],['設定','Ctrl+,'],['開発者ツール','F12']];
       var t=el('table',{class:'k'});rows.forEach(function(r){t.appendChild(el('tr',{'data-s':(r[0]+r[1]).toLowerCase()},[el('td',{text:r[0]}),el('td',{},[el('span',{class:'kbd',text:r[1]})])]))});
-      return[sec('マウス',[set('マウスジェスチャー','右ボタンを押しながら ← 戻る / → 進む / ↑ 先頭 / ↓ 末尾 / ↓→ 閉じる / ↑↓ 更新',sw('MouseGestures'))]),sec('キーボードショートカット',[t])]}],
+      return[sec('マウス',[set('マウスジェスチャー','右ボタンを押しながら ← 戻る / → 進む / ↑ 先頭 / ↓ 末尾 / ↓→ 閉じる / ↑↓ 更新 / ↑→ 新しいタブ / ←↑ 閉じたタブを開く',sw('MouseGestures'))]),sec('キーボードショートカット',[t])]}],
     ['translate','翻訳',function(){return[
       sec(null,[set('翻訳先の言語','アドレスバー横の「翻訳」ボタンで使います(再起動で完全に反映)',sel('TranslateLang',LANGS)),set('外国語のページを自動で翻訳','ページの言語が翻訳先と違うときに自動で翻訳します',sw('AutoTranslate'))]),
       sec('ヒント',[set('選択範囲だけ翻訳','文字を選んで右クリック →「選択範囲をGoogle翻訳で開く」',null)])]}],

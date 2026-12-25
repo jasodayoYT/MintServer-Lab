@@ -534,7 +534,14 @@ document.addEventListener('mouseover',function(e){
 
         public const string GestureScript = @"(function(){
 if(window.__mintGest||location.hostname==='mint.example')return;window.__mintGest=1;
-var sx=0,sy=0,dn=false,path='',blk=false;
+var sx=0,sy=0,dn=false,path='',blk=false,tip=null;
+var names={L:'← 戻る',R:'→ 進む',U:'↑ 先頭へ',D:'↓ 末尾へ',DR:'↓→ タブを閉じる',UD:'↑↓ 再読み込み',UR:'↑→ 新しいタブ',LU:'←↑ 閉じたタブを開く'};
+function show(){
+  if(!tip){tip=document.createElement('div');tip.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483647;padding:12px 20px;border-radius:12px;background:rgba(32,33,36,.88);color:#fff;font:16px sans-serif;pointer-events:none';}
+  tip.textContent=names[path]||path;
+  if(!tip.isConnected)document.documentElement.appendChild(tip);
+}
+function hide(){if(tip)tip.remove();}
 document.addEventListener('mousedown',function(e){
   if(e.button===2){sx=e.clientX;sy=e.clientY;dn=true;path='';blk=false;}
 },{passive:true});
@@ -544,11 +551,12 @@ document.addEventListener('mousemove',function(e){
   if(Math.abs(dx)<28&&Math.abs(dy)<28)return;
   var d=Math.abs(dx)>Math.abs(dy)?(dx>0?'R':'L'):(dy>0?'D':'U');
   if(path.slice(-1)!==d)path+=d;
+  show();
   sx=e.clientX;sy=e.clientY;blk=true;
 },{passive:true});
 document.addEventListener('mouseup',function(e){
   if(e.button===2&&dn){
-    dn=false;
+    dn=false;hide();
     if(path&&window.chrome&&window.chrome.webview){
       window.chrome.webview.postMessage({mintGesture:path});
     }

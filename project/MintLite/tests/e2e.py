@@ -344,7 +344,7 @@ def handle_value(hwnd):
     return hwnd.value if hasattr(hwnd, "value") else int(hwnd or 0)
 
 
-def ctrl_key(hwnd, vk):
+def ctrl_key(hwnd, vk, shift=False):
     """Activate the real app window before sending a shortcut; fail clearly if focus was denied."""
     user32.ShowWindow(hwnd, 9)  # SW_RESTORE
     user32.BringWindowToTop(hwnd)
@@ -382,9 +382,13 @@ def ctrl_key(hwnd, vk):
     time.sleep(0.15)
     user32.keybd_event(0x11, 0, 0, 0)  # Ctrl down
     time.sleep(0.05)
+    if shift:
+        user32.keybd_event(0x10, 0, 0, 0)
     user32.keybd_event(vk, 0, 0, 0)
     time.sleep(0.05)
     user32.keybd_event(vk, 0, 2, 0)
+    if shift:
+        user32.keybd_event(0x10, 0, 2, 0)
     time.sleep(0.05)
     user32.keybd_event(0x11, 0, 2, 0)  # Ctrl up
     time.sleep(0.15)
@@ -516,6 +520,12 @@ def scenario(label, exe):
 def features(exe):
     checks = []
     reset_profile(plugins=True)
+    settings_path = os.path.join(DATA, "settings.json")
+    with open(settings_path, encoding="utf-8") as f:
+        s = json.load(f)
+    s["SidePanelUrl"] = BASE + "/p?n=side"
+    with open(settings_path, "w", encoding="utf-8") as f:
+        json.dump(s, f)
     proc, t0 = start(exe)
     wait_hit("/p?n=1", t0)
     time.sleep(4)
@@ -574,6 +584,16 @@ def features(exe):
         handed = False
     checks.append(("second launch hands the link over and exits", handed))
     checks.append(("handed link opens in the running window", wait_hit("/p?n=8", t) is not None))
+    # サイドパネル(Ctrl+Shift+E)に保存したページが開き、動き続ける
+    try:
+        time.sleep(2)
+        t = time.time()
+        ctrl_key(windows_of(proc.pid)[0], 0x45, shift=True)
+        checks.append(("side panel opens its page", wait_hit("/p?n=side", t) is not None))
+        time.sleep(3)
+        checks.append(("side panel keeps running", count("/beacon?n=side", time.time() - 3) > 0))
+    except Exception as ex:
+        checks.append(("side panel: %r" % ex, False))
     stop(proc)
 
     reset_profile(block=False)

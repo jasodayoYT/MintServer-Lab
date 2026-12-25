@@ -1,4 +1,4 @@
-# Tsubame 2.9.1
+# Tsubame 2.10.0
 
 旧名 MintLite です。自動更新が切れないように、`MintLite.exe`・ZIP名・データの保存先の名前は変えていません。
 

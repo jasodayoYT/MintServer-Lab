@@ -50,6 +50,7 @@ namespace MintLite
             fsPrevBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             SuspendLayout();
             bar.Visible = toolbar.Visible = bmBar.Visible = false;
+            if (sidePanel != null) sidePanel.Visible = false;
             suggest.Visible = false;
             Padding = Padding.Empty;
             if (WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
@@ -75,6 +76,7 @@ namespace MintLite
             bmBar.Visible = S.ShowBookmarksBar;
             ResumeLayout(true);
             LayoutBar();
+            if (sidePanel != null) sidePanel.Visible = sideVisible;
             LayoutViews();
             if (cur != null && cur.Ctl != null) { try { cur.Ctl.Bounds = cur.Host.ClientRectangle; } catch { } }
         }
@@ -640,6 +642,7 @@ namespace MintLite
             Item(m, "新しいウィンドウ", "Ctrl+N", (s, e) => Process.Start(Application.ExecutablePath));
             Item(m, "シークレットウィンドウ", "Ctrl+Shift+N", (s, e) => Process.Start(Application.ExecutablePath, "--inprivate"));
             Item(m, "タブを検索", "Ctrl+Shift+A", (s, e) => ShowTabSearch());
+            Item(m, "サイドパネル", "Ctrl+Shift+E", (s, e) => ToggleSidePanel(), sideVisible);
             if (!inPrivate) m.Items.Add(WorkspaceMenu());
             if (cur != null) AddViewMenu(m, cur);
             m.Items.Add(new ToolStripSeparator());
