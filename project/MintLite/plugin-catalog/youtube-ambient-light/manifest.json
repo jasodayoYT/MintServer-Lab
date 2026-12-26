@@ -1,0 +1,36 @@
+{
+  "id": "youtube-ambient-light",
+  "name": "YouTube Ambient Light",
+  "version": "1.0.0",
+  "description": "YouTube動画の周囲に、映像の色に追従するアンビエントライトを表示します。",
+  "apiVersion": 1,
+  "enabled": false,
+  "matches": [
+    "https://www.youtube.com/watch*",
+    "https://www.youtube.com/live/*"
+  ],
+  "js": ["content.js"],
+  "css": ["style.css"],
+  "permissions": [],
+  "action": {
+    "title": "アンビエントライトのオン・オフ",
+    "icon": "光"
+  },
+  "settingsPage": "settings.html",
+  "settingsScript": "settings.js",
+  "settings": [
+    { "key": "enabled", "label": "アンビエントライト", "type": "toggle", "default": true },
+    { "key": "preset", "label": "プリセット", "type": "select", "default": "natural", "options": [
+      { "value": "soft", "label": "ソフト" },
+      { "value": "natural", "label": "ナチュラル" },
+      { "value": "immersive", "label": "没入" },
+      { "value": "custom", "label": "カスタム" }
+    ] },
+    { "key": "intensity", "label": "明るさ（%）", "type": "number", "default": 80, "min": 0, "max": 200 },
+    { "key": "spread", "label": "広がり（%）", "type": "number", "default": 100, "min": 40, "max": 200 },
+    { "key": "blur", "label": "ぼかし（px）", "type": "number", "default": 52, "min": 10, "max": 120 },
+    { "key": "saturation", "label": "彩度（%）", "type": "number", "default": 110, "min": 0, "max": 200 },
+    { "key": "hideNative", "label": "YouTube標準のアンビエントモードを隠す", "type": "toggle", "default": true },
+    { "key": "smooth", "label": "色の変化をなめらかにする", "type": "toggle", "default": true }
+  ]
+}
