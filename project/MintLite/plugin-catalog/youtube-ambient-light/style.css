@@ -1,0 +1,81 @@
+#mint-youtube-ambient-light {
+  position: fixed;
+  z-index: 2147483000;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none !important;
+  overflow: visible !important;
+  opacity: 0;
+  contain: layout style;
+  transition: opacity 420ms ease;
+  --mint-ambient-spread: 120px;
+  --mint-ambient-blur: 52px;
+  --mint-ambient-opacity: .8;
+}
+
+#mint-youtube-ambient-light.mint-ambient-visible {
+  opacity: var(--mint-ambient-opacity);
+}
+
+#mint-youtube-ambient-light.mint-ambient-no-smooth {
+  transition: none;
+}
+
+#mint-youtube-ambient-light .mint-ambient-edge {
+  position: absolute;
+  display: block;
+  pointer-events: none !important;
+  filter: blur(var(--mint-ambient-blur));
+  will-change: opacity;
+  opacity: .92;
+  mix-blend-mode: screen;
+}
+
+#mint-youtube-ambient-light .mint-ambient-top {
+  left: -9%;
+  top: calc(-1 * var(--mint-ambient-spread));
+  width: 118%;
+  height: var(--mint-ambient-spread);
+  background: linear-gradient(to top, var(--mint-ambient-top, transparent), transparent 94%);
+}
+
+#mint-youtube-ambient-light .mint-ambient-bottom {
+  left: -9%;
+  top: 100%;
+  width: 118%;
+  height: var(--mint-ambient-spread);
+  background: linear-gradient(to bottom, var(--mint-ambient-bottom, transparent), transparent 94%);
+}
+
+#mint-youtube-ambient-light .mint-ambient-left {
+  left: calc(-1 * var(--mint-ambient-spread));
+  top: -9%;
+  width: var(--mint-ambient-spread);
+  height: 118%;
+  background: linear-gradient(to left, var(--mint-ambient-left, transparent), transparent 94%);
+}
+
+#mint-youtube-ambient-light .mint-ambient-right {
+  left: 100%;
+  top: -9%;
+  width: var(--mint-ambient-spread);
+  height: 118%;
+  background: linear-gradient(to right, var(--mint-ambient-right, transparent), transparent 94%);
+}
+
+/* Keep YouTube's native cinematic canvas rendering (it can be used as a
+   same-origin fallback source), but hide its visible layer to avoid stacking. */
+html.mint-ambient-hide-native #cinematics,
+html.mint-ambient-hide-native #cinematics-container,
+html.mint-ambient-hide-native #cinematics-full-bleed-container {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #mint-youtube-ambient-light {
+    transition: none;
+  }
+}
