@@ -1,0 +1,17 @@
+:root{color-scheme:light dark;font-family:"Yu Gothic UI",Meiryo,sans-serif;background:#f4f6f8;color:#20252b}
+*{box-sizing:border-box}
+body{margin:0;padding:28px 18px 40px}
+.panel{max-width:620px;margin:0 auto}
+.eyebrow{margin:0 0 8px;color:#75808b;font-size:11px;font-weight:700;letter-spacing:.14em}
+h1{margin:0;font-size:25px;letter-spacing:-.03em}
+.lead{margin:8px 0 22px;color:#69737e;font-size:13px;line-height:1.7}
+.card{padding:18px 20px;margin:14px 0;background:#fff;border:1px solid #e3e7eb;border-radius:16px;box-shadow:0 4px 18px #1825360a}
+h2{font-size:15px;margin:0 0 14px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:18px}
+.row h2{margin:0 0 4px}.row p{margin:0;color:#78818b;font-size:12px}
+.switch{width:46px;height:26px;position:relative;flex:none}.switch input{opacity:0;width:0;height:0}.switch span{position:absolute;inset:0;border-radius:30px;background:#b8c0c8;cursor:pointer;transition:background .18s}.switch span:before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;border-radius:50%;background:#fff;transition:transform .18s}.switch input:checked+span{background:#4388df}.switch input:checked+span:before{transform:translateX(20px)}
+.presets{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 18px}.presets button,button{font:inherit}.presets button{border:1px solid #dce2e8;border-radius:9px;padding:9px 8px;background:#f8fafc;color:inherit;cursor:pointer}.presets button.active{border-color:#4388df;background:#eaf3ff;color:#1e62ae}
+.field{display:block;margin:16px 0}.field span{display:flex;justify-content:space-between;gap:12px;font-size:13px}.field output{color:#4c79aa;font-variant-numeric:tabular-nums}.field input{display:block;width:100%;margin:10px 0 0;accent-color:#4388df}
+.check{display:flex;align-items:center;gap:10px;margin:12px 0;font-size:13px}.check input{width:16px;height:16px;accent-color:#4388df}
+footer{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:18px 2px 0}.secondary{border:1px solid #dce2e8;background:#fff;border-radius:9px;padding:9px 13px;cursor:pointer;color:inherit}#status{font-size:12px;color:#68737e}.privacy{margin:14px 2px;color:#87919b;font-size:11px;line-height:1.6}
+@media(prefers-color-scheme:dark){:root{background:#171a1f;color:#e6e9ed}.lead,.row p{color:#a3abb5}.card{background:#22272f;border-color:#343c46;box-shadow:none}.presets button,.secondary{background:#2a313a;border-color:#424b57;color:#e6e9ed}.presets button.active{background:#1e3550;border-color:#518ed6;color:#b9d7fb}#status{color:#b0b8c2}.privacy{color:#7d8995}}
