@@ -6,6 +6,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -64,6 +65,19 @@ class WandSelectionListenerTest {
     }
 
     @Test
+    void rightClickAtEntityEventAlsoSetsPos2() {
+        PlayerInteractAtEntityEvent event = mock(PlayerInteractAtEntityEvent.class);
+        when(event.getPlayer()).thenReturn(player);
+        when(event.getRightClicked()).thenReturn(frame);
+        when(event.getHand()).thenReturn(EquipmentSlot.HAND);
+
+        listener.onRightClickAtEntity(event);
+
+        verify(selections).setPos2(player, frame);
+        verify(event).setCancelled(true);
+    }
+
+    @Test
     void cancelledProtectionEventsAreStillHandledByTheSelectionListener() throws Exception {
         EventHandler left = WandSelectionListener.class
                 .getMethod("onLeftClick", EntityDamageByEntityEvent.class)
@@ -71,11 +85,16 @@ class WandSelectionListenerTest {
         EventHandler right = WandSelectionListener.class
                 .getMethod("onRightClick", PlayerInteractEntityEvent.class)
                 .getAnnotation(EventHandler.class);
+        EventHandler rightAt = WandSelectionListener.class
+                .getMethod("onRightClickAtEntity", PlayerInteractAtEntityEvent.class)
+                .getAnnotation(EventHandler.class);
 
         assertNotNull(left);
         assertNotNull(right);
+        assertNotNull(rightAt);
         assertFalse(left.ignoreCancelled(), "保護プラグインがキャンセルした左クリックもPOS1として処理する");
         assertFalse(right.ignoreCancelled(), "保護プラグインがキャンセルした右クリックもPOS2として処理する");
+        assertFalse(rightAt.ignoreCancelled(), "保護プラグインがキャンセルした位置付き右クリックもPOS2として処理する");
     }
 
     @Test
@@ -100,6 +119,19 @@ class WandSelectionListenerTest {
         when(event.getHand()).thenReturn(EquipmentSlot.OFF_HAND);
 
         listener.onRightClick(event);
+
+        verify(selections, never()).setPos2(any(), any());
+        verify(event, never()).setCancelled(true);
+    }
+
+    @Test
+    void offhandRightClickAtEntityIsIgnored() {
+        PlayerInteractAtEntityEvent event = mock(PlayerInteractAtEntityEvent.class);
+        when(event.getPlayer()).thenReturn(player);
+        when(event.getRightClicked()).thenReturn(frame);
+        when(event.getHand()).thenReturn(EquipmentSlot.OFF_HAND);
+
+        listener.onRightClickAtEntity(event);
 
         verify(selections, never()).setPos2(any(), any());
         verify(event, never()).setCancelled(true);
