@@ -1,0 +1,54 @@
+name: ImageRotate 検証・ビルド
+
+on:
+  push:
+    paths:
+      - 'project/ImageRotate/**'
+      - '.github/workflows/imagerotate.yml'
+  pull_request:
+    paths:
+      - 'project/ImageRotate/**'
+      - '.github/workflows/imagerotate.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: テスト・ビルド（Java 25）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: project/ImageRotate
+    steps:
+      - name: ソースコードを取得
+        uses: actions/checkout@v4
+
+      - name: Java 25をセットアップ
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Gradle 9.2.1をセットアップ
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+
+      - name: テストとビルド
+        run: gradle --no-daemon clean test build
+
+      - name: SHA-256を作成
+        shell: bash
+        run: sha256sum build/libs/ImageRotate.jar > build/libs/SHA256SUMS.txt
+
+      - name: ビルド成果物を保存
+        uses: actions/upload-artifact@v4
+        with:
+          name: ImageRotate-${{ github.sha }}
+          path: |
+            project/ImageRotate/build/libs/ImageRotate.jar
+            project/ImageRotate/build/libs/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
