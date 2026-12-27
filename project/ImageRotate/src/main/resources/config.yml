@@ -1,0 +1,8 @@
+settings:
+  default-interval-seconds: 300
+  minimum-interval-seconds: 10
+  max-area-width: 64
+  max-area-height: 64
+  max-area-frames: 256
+  url-connect-timeout-ms: 5000
+  url-read-timeout-ms: 5000
