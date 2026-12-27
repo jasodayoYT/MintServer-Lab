@@ -1,0 +1,17 @@
+name: ImageRotate
+version: '1.0.0'
+main: com.mintserver.imagerotate.ImageRotatePlugin
+api-version: '1.21'
+description: ImageFrame画像を指定範囲で定期的に切り替えるプラグイン
+website: https://github.com/jasodayoYT/MintServer-Lab
+load: POSTWORLD
+depend: [ImageFrame]
+commands:
+  imagerotate:
+    description: ImageRotateの管理コマンド
+    usage: /imagerotate help
+    permission: imagerotate.admin
+permissions:
+  imagerotate.admin:
+    description: ImageRotateの全管理機能を使用する権限
+    default: op
