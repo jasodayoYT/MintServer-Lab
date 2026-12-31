@@ -16,4 +16,6 @@
 
 > ### Projects
 >
-> [MintLite](project/MintLite/) — Windows用の軽量ブラウザ(作成にはAIを使用しています)
+> [MintLite](project/MintLite/) — Windows用の軽量ブラウザ
+>
+> [ChatOverlay](project/ChatOverlay/) — Minecraft / YouTubeライブチャット統合OBSオーバーレイ

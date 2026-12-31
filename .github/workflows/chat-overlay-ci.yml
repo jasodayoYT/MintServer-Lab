@@ -1,0 +1,72 @@
+name: ChatOverlay CI
+
+on:
+  push:
+    paths:
+      - "project/ChatOverlay/**"
+      - ".github/workflows/chat-overlay-ci.yml"
+  pull_request:
+    paths:
+      - "project/ChatOverlay/**"
+      - ".github/workflows/chat-overlay-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Node.js ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Extract source archive
+        run: unzip -q project/ChatOverlay/ChatOverlay-Windows.zip -d unpacked
+
+      - name: Syntax check
+        run: npm --prefix unpacked/ChatOverlay run check
+
+      - name: Unit tests
+        run: npm --prefix unpacked/ChatOverlay test
+
+      - name: HTTP smoke test
+        shell: bash
+        run: |
+          cd unpacked/ChatOverlay
+          node server.js > server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for i in {1..20}; do
+            if curl --fail --silent http://127.0.0.1:6876/health; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat server.log
+          exit 1
+
+      - name: Package checked archive
+        if: matrix.node == 22
+        run: |
+          mkdir -p dist
+          cd unpacked
+          zip -qr ../dist/ChatOverlay-Windows.zip ChatOverlay
+
+      - name: Upload Windows package
+        if: matrix.node == 22
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChatOverlay-Windows
+          path: dist/ChatOverlay-Windows.zip
+          if-no-files-found: error
